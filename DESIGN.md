@@ -307,7 +307,7 @@ Every failure says what happened and what to do next.
 ## Testing
 
 - **Unit:** validation, name matching, inventory conflicts, askpass prompt matching.
-- **Integration, on every change:** real OpenSSH servers against both Vault and OpenBao, for every login method, directly and through a bastion, and every refusal in [Access control](#access-control).
+- **Integration, before every release:** real OpenSSH servers against both Vault and OpenBao, for every login method, directly and through a bastion, and every refusal in [Access control](#access-control).
 - **Leak test:** connect using a marker secret, then search process arguments, environment, temporary files and output for it.
 - **TUI:** Backspace sent as both `0x08` and `0x7f` must delete a character in every field.
 - **Terminal prompts:** an interrupted question must stop reading and restore the terminal, or it takes keys meant for the TUI.

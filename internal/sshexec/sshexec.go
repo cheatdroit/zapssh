@@ -26,7 +26,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 
-	"zapssh/internal/inventory"
+	"github.com/cheatdroit/zapssh/internal/inventory"
 )
 
 // Key is a private key held in memory, with a certificate if it has one.

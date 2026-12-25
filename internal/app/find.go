@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"zapssh/internal/inventory"
-	"zapssh/internal/vault"
+	"github.com/cheatdroit/zapssh/internal/inventory"
+	"github.com/cheatdroit/zapssh/internal/vault"
 )
 
 // route is a server and, if it needs one, its bastion.

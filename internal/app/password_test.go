@@ -12,9 +12,9 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"zapssh/internal/inventory"
-	"zapssh/internal/keychain"
-	"zapssh/internal/vault"
+	"github.com/cheatdroit/zapssh/internal/inventory"
+	"github.com/cheatdroit/zapssh/internal/keychain"
+	"github.com/cheatdroit/zapssh/internal/vault"
 )
 
 // person answers questions like someone at the terminal.

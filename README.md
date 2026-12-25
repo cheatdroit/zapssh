@@ -12,24 +12,26 @@ Fast SSH for teams that keep access in HashiCorp Vault or OpenBao. Log in once, 
 
 zapssh needs OpenSSH 8.4 or newer, which Linux and current Windows include. Neither installer needs administrator rights.
 
+These commands work once the first version is released. Until then, build it as in [Try the demo](#try-the-demo).
+
 Linux:
 
 ```bash
-curl -fsSL https://github.com/OWNER/zapssh/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/cheatdroit/zapssh/releases/latest/download/install.sh | sh
 ```
 
 Windows, in PowerShell:
 
 ```powershell
-irm https://github.com/OWNER/zapssh/releases/latest/download/install.ps1 | iex
+irm https://github.com/cheatdroit/zapssh/releases/latest/download/install.ps1 | iex
 ```
 
-There are also `.deb`, `.rpm` and plain archives on the [releases page](https://github.com/OWNER/zapssh/releases). To update, install again.
+There are also `.deb`, `.rpm` and plain archives on the [releases page](https://github.com/cheatdroit/zapssh/releases). To update, install again.
 
 To check that a file you downloaded was built from this source:
 
 ```bash
-gh attestation verify zapssh_linux_amd64.deb --repo OWNER/zapssh
+gh attestation verify zapssh_linux_amd64.deb --repo cheatdroit/zapssh
 ```
 
 To uninstall, run `zapssh logout`, then delete `~/.local/bin/zapssh` on Linux or `%LocalAppData%\Programs\zapssh` on Windows. Your settings and personal servers are in `~/.config/zapssh` or `%AppData%\zapssh`.

@@ -7,9 +7,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"zapssh/internal/app"
-	"zapssh/internal/inventory"
-	"zapssh/internal/vault"
+	"github.com/cheatdroit/zapssh/internal/app"
+	"github.com/cheatdroit/zapssh/internal/inventory"
+	"github.com/cheatdroit/zapssh/internal/vault"
 )
 
 // serverFlags are shared by add and edit.

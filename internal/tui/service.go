@@ -8,12 +8,12 @@ import (
 	"os/signal"
 	"time"
 
-	"zapssh/internal/app"
-	"zapssh/internal/config"
-	"zapssh/internal/inventory"
-	"zapssh/internal/sshexec"
-	"zapssh/internal/tty"
-	"zapssh/internal/vault"
+	"github.com/cheatdroit/zapssh/internal/app"
+	"github.com/cheatdroit/zapssh/internal/config"
+	"github.com/cheatdroit/zapssh/internal/inventory"
+	"github.com/cheatdroit/zapssh/internal/sshexec"
+	"github.com/cheatdroit/zapssh/internal/tty"
+	"github.com/cheatdroit/zapssh/internal/vault"
 )
 
 // status describes the Vault login for the header.

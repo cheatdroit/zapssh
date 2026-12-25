@@ -1,6 +1,6 @@
 name: CI
 on:
-  push: { branches: [main] }
+  push: { branches: [master] }
   pull_request:
   workflow_call: # a release runs all of this first
 permissions: { contents: read }

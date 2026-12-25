@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"zapssh/internal/inventory"
-	"zapssh/internal/keychain"
-	"zapssh/internal/vault"
+	"github.com/cheatdroit/zapssh/internal/inventory"
+	"github.com/cheatdroit/zapssh/internal/keychain"
+	"github.com/cheatdroit/zapssh/internal/vault"
 )
 
 // Get returns a server's current entry and its bastion's name, from Vault for

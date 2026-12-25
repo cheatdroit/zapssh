@@ -8,9 +8,9 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"zapssh/internal/inventory"
-	"zapssh/internal/sshexec"
-	"zapssh/internal/vault"
+	"github.com/cheatdroit/zapssh/internal/inventory"
+	"github.com/cheatdroit/zapssh/internal/sshexec"
+	"github.com/cheatdroit/zapssh/internal/vault"
 )
 
 // login is what one hop needs. A personal password is not here: it is looked

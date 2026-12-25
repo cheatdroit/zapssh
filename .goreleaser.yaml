@@ -11,7 +11,7 @@ builds:
     goos: [linux, windows]
     goarch: [amd64, arm64]
     flags: [-trimpath]
-    ldflags: ["-s -w -X zapssh/internal/cli.Version={{ .Version }}"]
+    ldflags: ["-s -w -X github.com/cheatdroit/zapssh/internal/cli.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
 
 # Names carry no version, so links to the latest release never change.

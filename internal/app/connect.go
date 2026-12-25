@@ -7,10 +7,10 @@ import (
 	"sync"
 	"time"
 
-	"zapssh/internal/inventory"
-	"zapssh/internal/keychain"
-	"zapssh/internal/sshexec"
-	"zapssh/internal/tty"
+	"github.com/cheatdroit/zapssh/internal/inventory"
+	"github.com/cheatdroit/zapssh/internal/keychain"
+	"github.com/cheatdroit/zapssh/internal/sshexec"
+	"github.com/cheatdroit/zapssh/internal/tty"
 )
 
 // passwordTries is how often a rejected personal password is asked for again.

@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"zapssh/internal/config"
-	"zapssh/internal/inventory"
+	"github.com/cheatdroit/zapssh/internal/config"
+	"github.com/cheatdroit/zapssh/internal/inventory"
 )
 
 // listCopy is the local copy of the shared server list. It holds names,

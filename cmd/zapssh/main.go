@@ -4,8 +4,8 @@ package main
 import (
 	"os"
 
-	"zapssh/internal/cli"
-	"zapssh/internal/sshexec"
+	"github.com/cheatdroit/zapssh/internal/cli"
+	"github.com/cheatdroit/zapssh/internal/sshexec"
 )
 
 func main() {

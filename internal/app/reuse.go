@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"zapssh/internal/inventory"
-	"zapssh/internal/sshexec"
+	"github.com/cheatdroit/zapssh/internal/inventory"
+	"github.com/cheatdroit/zapssh/internal/sshexec"
 )
 
 // After the first connection to a server, OpenSSH keeps it open for a few

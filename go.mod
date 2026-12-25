@@ -1,4 +1,4 @@
-module zapssh
+module github.com/cheatdroit/zapssh
 
 go 1.26.0
 

@@ -9,8 +9,8 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"zapssh/internal/inventory"
-	"zapssh/internal/vault"
+	"github.com/cheatdroit/zapssh/internal/inventory"
+	"github.com/cheatdroit/zapssh/internal/vault"
 )
 
 // copyAge is how old the local copy may be before a list asks Vault again.

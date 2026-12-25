@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"zapssh/internal/inventory"
+	"github.com/cheatdroit/zapssh/internal/inventory"
 )
 
 // While a password login runs, ssh starts zapssh again for two things: to ask

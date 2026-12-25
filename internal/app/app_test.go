@@ -23,10 +23,10 @@ import (
 	"github.com/zalando/go-keyring"
 	"golang.org/x/crypto/ssh"
 
-	"zapssh/internal/config"
-	"zapssh/internal/sshexec"
-	"zapssh/internal/tty"
-	"zapssh/internal/vault"
+	"github.com/cheatdroit/zapssh/internal/config"
+	"github.com/cheatdroit/zapssh/internal/sshexec"
+	"github.com/cheatdroit/zapssh/internal/tty"
+	"github.com/cheatdroit/zapssh/internal/vault"
 )
 
 // These tests run the real ssh client against small in-process servers, so

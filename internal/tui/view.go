@@ -8,7 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"zapssh/internal/app"
+	"github.com/cheatdroit/zapssh/internal/app"
 )
 
 // Only the terminal's own 16 colours are used, so it follows the user's theme.

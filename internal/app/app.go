@@ -9,10 +9,10 @@ import (
 	"os"
 	"time"
 
-	"zapssh/internal/config"
-	"zapssh/internal/keychain"
-	"zapssh/internal/tty"
-	"zapssh/internal/vault"
+	"github.com/cheatdroit/zapssh/internal/config"
+	"github.com/cheatdroit/zapssh/internal/keychain"
+	"github.com/cheatdroit/zapssh/internal/tty"
+	"github.com/cheatdroit/zapssh/internal/vault"
 )
 
 // Errors shown to the user as they are.

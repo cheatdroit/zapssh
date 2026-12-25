@@ -13,7 +13,7 @@ import (
 
 	"github.com/hashicorp/vault/api"
 
-	"zapssh/internal/config"
+	"github.com/cheatdroit/zapssh/internal/config"
 )
 
 // MaxSession is the longest a login is used, even if Vault allows more.

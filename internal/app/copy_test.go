@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"zapssh/internal/vault"
+	"github.com/cheatdroit/zapssh/internal/vault"
 )
 
 func (w *world) uat() map[string]any {

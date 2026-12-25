@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 mkdir -p build
 
 # The installers must know which repository they belong to.
-repo=${GITHUB_REPOSITORY:-OWNER/zapssh}
+repo=${GITHUB_REPOSITORY:-cheatdroit/zapssh}
 for f in install.sh install.ps1; do sed "s|@REPO@|$repo|g" "scripts/$f" > "build/$f"; done
 
 # The licenses of everything compiled into zapssh, on either system.

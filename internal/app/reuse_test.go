@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"zapssh/internal/inventory"
-	"zapssh/internal/vault"
+	"github.com/cheatdroit/zapssh/internal/inventory"
+	"github.com/cheatdroit/zapssh/internal/vault"
 )
 
 func withReuse(t *testing.T) *world {

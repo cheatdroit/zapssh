@@ -10,8 +10,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"zapssh/internal/config"
-	"zapssh/internal/inventory"
+	"github.com/cheatdroit/zapssh/internal/config"
+	"github.com/cheatdroit/zapssh/internal/inventory"
 )
 
 // personalPath is the list of servers kept only on this computer, beside the

@@ -69,6 +69,21 @@ func waitFor(t *testing.T, p *Pane, want string) {
 	t.Fatalf("no %q in:\n%s", want, text(p))
 }
 
+// end is Wait with a limit.
+func end(t *testing.T, p *Pane, cmd *exec.Cmd) error {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- p.Wait(cmd) }()
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(20 * time.Second):
+		_ = cmd.Process.Kill()
+		t.Fatalf("did not end:\n%s", text(p))
+		return nil
+	}
+}
+
 func typeText(p *Pane, s string) {
 	for _, r := range s {
 		if r == '\n' {
@@ -94,7 +109,7 @@ func TestProgramInPane(t *testing.T) {
 	waitFor(t, p, "got <héllo>")
 	p.Paste("bye\n")
 	var ee *exec.ExitError
-	if err := p.Wait(cmd); !errors.As(err, &ee) || ee.ExitCode() != 7 {
+	if err := end(t, p, cmd); !errors.As(err, &ee) || ee.ExitCode() != 7 {
 		t.Errorf("ended with %v", err)
 	}
 	if !strings.Contains(text(p), "got <bye>") {
@@ -106,7 +121,7 @@ func TestProgramInPane(t *testing.T) {
 	if err := p.Start(cmd); err != nil {
 		t.Fatal(err)
 	}
-	if err := p.Wait(cmd); err != nil {
+	if err := end(t, p, cmd); err != nil {
 		t.Error(err)
 	}
 	waitFor(t, p, "the end")

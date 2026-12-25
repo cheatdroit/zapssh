@@ -113,6 +113,19 @@ func loginCmd() *cobra.Command {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "Logged in to %s as %s for %s.\n", cfg.Address, s.User, left(s.Expires))
+			// Fetch the list now so the first list and connect are instant.
+			// The login itself worked, so a problem here is only reported.
+			a, err := app.Open()
+			if err == nil {
+				var l app.List
+				if l, err = a.Servers(cmd.Context(), true); err == nil {
+					printWarnings(cmd, l)
+					fmt.Fprintf(cmd.OutOrStdout(), "Servers you can use: %d. See them with: velosh list\n", len(l.Servers))
+				}
+			}
+			if err != nil {
+				fmt.Fprintln(cmd.ErrOrStderr(), "velosh: warning:", err)
+			}
 			return nil
 		},
 	}
@@ -230,7 +243,7 @@ func left(t time.Time) string {
 }
 
 func listCmd() *cobra.Command {
-	var asJSON bool
+	var asJSON, refresh bool
 	cmd := &cobra.Command{
 		Use:   "list [text]",
 		Short: "List or search the servers you may use",
@@ -240,13 +253,12 @@ func listCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			list, warnings, err := a.Servers(cmd.Context())
+			l, err := a.Servers(cmd.Context(), refresh)
 			if err != nil {
 				return err
 			}
-			for _, w := range warnings {
-				fmt.Fprintln(cmd.ErrOrStderr(), "velosh: warning:", w)
-			}
+			printWarnings(cmd, l)
+			list := l.Servers
 			if len(args) == 1 {
 				list = filter(list, args[0])
 			}
@@ -266,7 +278,14 @@ func listCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&asJSON, "json", false, "print JSON for scripts")
+	cmd.Flags().BoolVar(&refresh, "refresh", false, "ask Vault now instead of using a copy up to 5 minutes old")
 	return cmd
+}
+
+func printWarnings(cmd *cobra.Command, l app.List) {
+	for _, w := range l.Warnings {
+		fmt.Fprintln(cmd.ErrOrStderr(), "velosh: warning:", w)
+	}
 }
 
 func filter(list []inventory.Server, text string) []inventory.Server {

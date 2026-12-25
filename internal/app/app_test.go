@@ -159,6 +159,9 @@ type fakeVault struct {
 	extension map[string]string
 	tokenOK   atomic.Bool
 	ttl       int
+
+	requests atomic.Int32
+	hook     func(path string) // runs before an authorised request is answered
 }
 
 func (v *fakeVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -183,6 +186,10 @@ func (v *fakeVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Header.Get("X-Vault-Token") != "tok" || !v.tokenOK.Load() {
 		deny(403, "permission denied")
 		return
+	}
+	v.requests.Add(1)
+	if v.hook != nil {
+		v.hook(path)
 	}
 	switch {
 	case path == "auth/token/lookup-self":
@@ -232,6 +239,7 @@ func (v *fakeVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 type world struct {
+	stop         func()
 	vault        *fakeVault
 	web, bastion *sshServer
 	cfg          config.Config
@@ -244,6 +252,9 @@ func setup(t *testing.T) *world {
 		t.Setenv(v, "")
 	}
 	t.Setenv("VELOSH_CONFIG", filepath.Join(t.TempDir(), "sub", "config.yaml"))
+	cache := t.TempDir()
+	t.Setenv("XDG_CACHE_HOME", cache) // Linux
+	t.Setenv("LocalAppData", cache)   // Windows
 	ca := newSigner(t)
 	w := &world{
 		web:     startSSH(t, ca.PublicKey(), "uat-deploy"),
@@ -277,6 +288,7 @@ func setup(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	cfg.Address, cfg.Username = hs.URL, "asha"
+	w.stop = hs.Close
 	w.cfg = cfg
 	return w
 }
@@ -345,7 +357,7 @@ func TestRefusals(t *testing.T) {
 	for name, want := range map[string]string{
 		"norole":         "isn't allowed to connect to uat/norole",
 		"production/web": "isn't allowed to use production",
-		"missing":        "no server called missing",
+		"missing":        "no such server: missing",
 		"uat/-oFoo":      "not a valid server name",
 	} {
 		if _, _, _, err := run(t, a, name, "x"); err == nil || !strings.Contains(err.Error(), want) {
@@ -359,12 +371,14 @@ func TestList(t *testing.T) {
 	a := w.login(t)
 	w.vault.inventory["broken"] = map[string]any{"version": 1, "servers": map[string]any{
 		"x": map[string]any{"host": "h", "user": "u", "auth": "certificate", "principal": "p", "ProxyCommand": "evil"}}}
-	list, warnings, err := a.Servers(t.Context())
-	if err != nil || len(list) != 6 {
-		t.Fatalf("got %d servers, %v", len(list), err)
-	}
-	if len(warnings) != 1 || !strings.Contains(warnings[0].Error(), "ProxyCommand") {
-		t.Errorf("warnings: %v", warnings)
+	for range 2 { // the warning must not disappear the second time
+		l, err := a.Servers(t.Context(), false)
+		if err != nil || len(l.Servers) != 6 {
+			t.Fatalf("got %d servers, %v", len(l.Servers), err)
+		}
+		if len(l.Warnings) != 1 || !strings.Contains(l.Warnings[0].Error(), "ProxyCommand") {
+			t.Errorf("warnings: %v", l.Warnings)
+		}
 	}
 }
 

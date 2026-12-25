@@ -52,10 +52,15 @@ docker compose -f demo/compose.yaml down -v
 
 [demo/setup.sh](demo/setup.sh) contains every Vault step: signing roles, the server list, a policy and a user. [demo/sshd/sshd_config](demo/sshd/sshd_config) shows what each server needs. [DESIGN.md](DESIGN.md#access-control) explains why environments need separate principals.
 
+## Speed
+
+`velosh list` reads a local copy of the server list, so it is instant. The copy is refreshed after 5 minutes; use `velosh list --refresh` to see a change sooner. Connecting always checks the server's entry with Vault, so an old copy never decides where you connect.
+
 ## Security
 
 - Each connection uses a new key and a certificate valid for about two minutes. Both stay in memory.
 - The Vault login lasts at most 8 hours. It is kept in Windows Credential Manager, the Linux desktop keychain, or the Linux kernel keyring, never in a file.
+- The local copy of the server list contains names, addresses and users, but no credentials. `logout` deletes it.
 - A changed host key always stops the connection.
 
 ## License

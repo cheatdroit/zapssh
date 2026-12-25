@@ -137,7 +137,7 @@ The generated config gives each host a plain internal name (`h0`, `h1`) because 
 
 CI measures these and fails when a limit is exceeded. They hold because:
 
-1. **The list opens from a local copy** and refreshes from Vault in the background. The copy has names, addresses and users, but no secrets.
+1. **The list opens from a local copy**, made at login. The copy has names, addresses and users, but no secrets. The TUI will refresh it in the background. `velosh list` asks Vault again once the copy is 5 minutes old, or at once with `--refresh`, and falls back to the copy with a warning if Vault is unreachable.
 2. **Vault requests run in parallel:** fresh server entry, credential and bastion credential. `ssh` starts only if the fresh entry matches the copy; otherwise the fresh one is used.
 3. **Connections are reused on Linux.** After the first connection, others to the same server share it for up to 5 minutes after the last session closes. `logout` and the 8-hour limit close them. Until then, access removed in Vault does not affect a reused connection. A setting turns reuse off.
 4. **No daemon, plugins or network checks at startup.**
@@ -308,7 +308,9 @@ Every failure says what happened and what to do next.
 
 ## Build order
 
-Step 1 is written and passes on Linux. It is not done until the same tests pass on Windows. It already includes the 8-hour token and reads the shared list from Vault, but does not keep a local copy of the list yet.
+Step 1 is written and passes on Linux. It is not done until the same tests pass on Windows.
+
+Step 2 is written and passes on Linux, with the same condition for Windows.
 
 | Step | Result | Done when |
 |---|---|---|
@@ -339,6 +341,8 @@ Tests ran on Linux with OpenSSH 9.6 and OpenBao 2.7.4, first with a throwaway pr
 | Certificates through a bastion | Works with separate certificates; refused if either is missing |
 | Bastion options | Must be in the config file, because command-line options do not reach the bastion connection |
 | Speed, all on one machine | Plain `ssh` about 180 ms; reused connection 6 ms; preparing a certificate, including Vault, 3 ms |
+| Speed with 80 ms added to every Vault request | `list`: 171 ms from Vault, 6 ms from the local copy. `connect`: 450 ms before the copy, 281 ms with it. Through a bastion: 671 ms and 469 ms |
+| Loading a local copy of 1,000 servers | 5 ms |
 
 **Not tested yet:** running on Windows (the code compiles, and CI will run it), desktop keychains, private keys from KV, connection reuse together with certificates or a bastion, and the credential-free host key check. Windows is the largest risk, so it is part of step 1.
 

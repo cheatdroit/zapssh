@@ -24,6 +24,8 @@ var (
 	ErrDenied = errors.New("vault refused the request")
 	// ErrNotFound means the path holds nothing.
 	ErrNotFound = errors.New("not found in vault")
+	// ErrUnreachable means no answer came back from Vault.
+	ErrUnreachable = errors.New("can't reach Vault")
 	// ErrBadLogin means the username or password was wrong.
 	ErrBadLogin = errors.New("Vault did not accept that username and password")
 )
@@ -73,7 +75,7 @@ func (c *Client) wrap(err error) error {
 		if errors.Is(err, context.Canceled) {
 			return err
 		}
-		return fmt.Errorf("can't reach Vault at %s: %w", c.cfg.Address, err)
+		return fmt.Errorf("%w at %s: %w", ErrUnreachable, c.cfg.Address, err)
 	}
 	switch re.StatusCode {
 	case http.StatusForbidden:

@@ -3,6 +3,7 @@ package keychain
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -15,20 +16,25 @@ const keyPerm = 0x3f2f0000
 func description(key string) string { return service + ":" + key }
 
 func fallbackSet(key, value string, ttl time.Duration) error {
-	id, err := unix.AddKey("user", description(key), []byte(value), unix.KEY_SPEC_USER_KEYRING)
+	// Only a key's possessor may change it at first, and a login session does
+	// not always possess the user keyring. So the key is prepared in this
+	// thread's own keyring and shared once it has its limit and permissions.
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	id, err := unix.AddKey("user", description(key), []byte(value), unix.KEY_SPEC_THREAD_KEYRING)
 	if err != nil {
 		return fmt.Errorf("kernel keyring: %w", err)
 	}
-	fail := func(err error) error {
-		_, _ = unix.KeyctlInt(unix.KEYCTL_UNLINK, id, unix.KEY_SPEC_USER_KEYRING, 0, 0)
+	defer unix.KeyctlInt(unix.KEYCTL_UNLINK, id, unix.KEY_SPEC_THREAD_KEYRING, 0, 0)
+	if _, err := unix.KeyctlInt(unix.KEYCTL_SET_TIMEOUT, id, max(1, int(ttl.Seconds())), 0, 0); err != nil {
 		return fmt.Errorf("kernel keyring: %w", err)
 	}
-	// Set the expiry first: a secret must not outlive its limit.
-	if _, err := unix.KeyctlInt(unix.KEYCTL_SET_TIMEOUT, id, max(1, int(ttl.Seconds())), 0, 0); err != nil {
-		return fail(err)
-	}
 	if err := unix.KeyctlSetperm(id, keyPerm); err != nil {
-		return fail(err)
+		return fmt.Errorf("kernel keyring: %w", err)
+	}
+	// This replaces an older key of the same name.
+	if _, err := unix.KeyctlInt(unix.KEYCTL_LINK, id, unix.KEY_SPEC_USER_KEYRING, 0, 0); err != nil {
+		return fmt.Errorf("kernel keyring: %w", err)
 	}
 	return nil
 }

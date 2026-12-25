@@ -244,7 +244,7 @@ func runSSH(ctx context.Context, cmd *exec.Cmd, o Options, stop <-chan struct{})
 	if err := cmd.Start(); err != nil {
 		return res, fmt.Errorf("start %s: %w", cmd.Path, err)
 	}
-	var interrupted atomic.Bool
+	var interrupted, killed atomic.Bool
 	ended, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(stopped)
@@ -257,6 +257,7 @@ func runSSH(ctx context.Context, cmd *exec.Cmd, o Options, stop <-chan struct{})
 					_ = cmd.Process.Signal(s)
 				}
 			case <-stop:
+				killed.Store(true)
 				endProcess(cmd.Process)
 			case <-ended:
 				return
@@ -270,8 +271,10 @@ func runSSH(ctx context.Context, cmd *exec.Cmd, o Options, stop <-chan struct{})
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		err = nil
-		if res.Code = ee.ExitCode(); res.Code < 0 {
-			res.Code = 255 // ssh was killed by a signal
+		if res.Code = ee.ExitCode(); res.Code < 0 || killed.Load() {
+			// Ended by a signal or by us. Windows reports the latter as 1,
+			// which would look like a remote command's exit code.
+			res.Code = 255
 		}
 	}
 	if res.Code == 255 && !interrupted.Load() {

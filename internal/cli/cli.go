@@ -21,6 +21,7 @@ import (
 	"velosh/internal/config"
 	"velosh/internal/inventory"
 	"velosh/internal/sshexec"
+	"velosh/internal/tui"
 )
 
 // Version is set when a release is built.
@@ -57,9 +58,17 @@ func newRoot() *cobra.Command {
 	root := &cobra.Command{
 		Use:           "velosh",
 		Short:         "Fast SSH for teams that keep access in Vault or OpenBao",
+		Long:          "Fast SSH for teams that keep access in Vault or OpenBao.\n\nRun velosh without a command to open the interactive list.",
 		Version:       Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		Args:          cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
+				return cmd.Help()
+			}
+			return tui.Run(cmd.Context())
+		},
 	}
 	root.AddCommand(loginCmd(), logoutCmd(), statusCmd(), listCmd(), connectCmd(),
 		addCmd(), editCmd(), removeCmd(), forgetCmd())
@@ -79,13 +88,13 @@ func loginCmd() *cobra.Command {
 			}
 			in := bufio.NewReader(cmd.InOrStdin())
 			if address != "" {
-				cfg.Address = strings.TrimRight(address, "/")
+				cfg.Address = config.CleanAddress(address)
 			}
 			if cfg.Address == "" {
 				if cfg.Address, err = ask(in, "Vault address: "); err != nil {
 					return err
 				}
-				cfg.Address = strings.TrimRight(cfg.Address, "/")
+				cfg.Address = config.CleanAddress(cfg.Address)
 			}
 			if err := config.CheckAddress(cfg.Address); err != nil {
 				return err

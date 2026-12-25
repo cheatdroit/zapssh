@@ -28,6 +28,14 @@ type Outcome struct {
 // Connect opens a session. o supplies the command and streams; everything
 // else is filled in here.
 func (a *App) Connect(ctx context.Context, name string, o sshexec.Options) (Outcome, error) {
+	// The fast path: a connection verified a moment ago is still open.
+	if r, _, err := a.known(name); err == nil {
+		if o.SharePath = a.reusePath(r); o.SharePath != "" {
+			if res, ok, err := sshexec.Reuse(ctx, o); ok || err != nil {
+				return Outcome{Code: res.Code}, err
+			}
+		}
+	}
 	r, logins, err := a.prepare(ctx, name)
 	if err != nil {
 		return Outcome{}, err
@@ -42,12 +50,16 @@ func (a *App) Connect(ctx context.Context, name string, o sshexec.Options) (Outc
 			p.vault[s.FullName()] = logins[i].password
 		}
 	}
+	o.SharePath = a.reusePath(r)
 	o.Password, o.Connected = p.get, p.save
 	o.Ask = a.ask
-	defer tty.Restore()
 
 	for try := 1; ; try++ {
 		res, err := sshexec.Run(ctx, o)
+		p.mu.Lock()
+		waiting, failed := p.waiting, p.failed
+		p.mu.Unlock()
+		tty.Cancel() // ssh may have ended while a question was open
 		if err != nil {
 			return Outcome{}, err
 		}
@@ -61,6 +73,10 @@ func (a *App) Connect(ctx context.Context, name string, o sshexec.Options) (Outc
 		if res.Code != 255 {
 			return out, nil
 		}
+		if o.SharePath != "" && r.bastion != nil && !res.Connected {
+			// ssh hides the bastion's messages when a connection is shared.
+			out.Notes = append(out.Notes, fmt.Sprintf(`if it only said "Connection closed", the bastion %s refused the login or could not be reached.`, r.bastion.FullName()))
+		}
 		if len(res.Asked) == 0 {
 			if r.target.Auth == inventory.AuthCertificate {
 				out.Notes = append(out.Notes, `ssh failed. If it said "Permission denied", Vault issued a certificate but the server refused it: check the server's trusted CA and principals.`)
@@ -70,8 +86,14 @@ func (a *App) Connect(ctx context.Context, name string, o sshexec.Options) (Outc
 		if res.Connected {
 			return out, nil // the session was lost later on
 		}
-		if res.Interrupted || p.failed != nil {
-			return Outcome{Code: 130}, p.failed
+		if res.Interrupted {
+			return Outcome{Code: 130}, nil
+		}
+		if failed != nil {
+			return Outcome{Code: 130}, failed
+		}
+		if waiting {
+			return out, errors.New("the server closed the connection while waiting for the password")
 		}
 		// The last server that asked is the one that did not let us in.
 		last := res.Asked[len(res.Asked)-1]
@@ -98,6 +120,8 @@ type passwords struct {
 	retype map[string]bool // the saved password was refused
 	notes  []string
 	failed error
+
+	waiting bool // for the user to type
 }
 
 func (p *passwords) get(s inventory.Server) (string, error) {
@@ -119,7 +143,13 @@ func (p *passwords) get(s inventory.Server) (string, error) {
 	if again {
 		prompt = "That password was not accepted.\n" + prompt
 	}
+	p.mu.Lock()
+	p.waiting = true
+	p.mu.Unlock()
 	pw, err := p.app.ask(prompt, true)
+	p.mu.Lock()
+	p.waiting = false
+	p.mu.Unlock()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if errors.Is(err, tty.ErrNoTerminal) {

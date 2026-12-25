@@ -32,6 +32,8 @@ import (
 // These tests run the real ssh client against small in-process servers, so
 // they also prove that the agent works with Windows OpenSSH.
 
+var reuseInTest bool
+
 func TestMain(m *testing.M) {
 	// ssh starts this program as its password helper.
 	if code, done := sshexec.HelperMain(); done {
@@ -63,6 +65,7 @@ type sshServer struct {
 	both     atomic.Bool  // or offer both ways, like many real servers
 	key      ssh.PublicKey
 	tries    atomic.Int32
+	logins   atomic.Int32
 
 	port     int
 	hostKey  string
@@ -136,6 +139,7 @@ func (srv *sshServer) serve(c net.Conn, cfg *ssh.ServerConfig) {
 		return
 	}
 	defer conn.Close()
+	srv.logins.Add(1)
 	go ssh.DiscardRequests(reqs)
 	for nc := range chans {
 		switch nc.ChannelType() {
@@ -357,6 +361,10 @@ func setup(t *testing.T) *world {
 		t.Fatal(err)
 	}
 	cfg.Address, cfg.Username = hs.URL, "asha"
+	// Most tests are about a full login; reuse has its own.
+	off := false
+	cfg.Reuse = &off
+	t.Setenv("XDG_RUNTIME_DIR", "")
 	w.stop = hs.Close
 	w.cfg = cfg
 	return w
@@ -376,6 +384,10 @@ func open(t *testing.T) *App {
 	a, err := Open()
 	if err != nil {
 		t.Fatal(err)
+	}
+	if a.Config.Reuse == nil && !reuseInTest {
+		off := false
+		a.Config.Reuse = &off
 	}
 	a.ask = func(string, bool) (string, error) { return "", tty.ErrNoTerminal }
 	return a

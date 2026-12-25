@@ -24,6 +24,8 @@ type Config struct {
 	KVMount   string `yaml:"kv_mount"`
 	SSHMount  string `yaml:"ssh_mount"`
 	Prefix    string `yaml:"prefix"`
+	// Reuse is on unless set to false.
+	Reuse *bool `yaml:"reuse_connections,omitempty"`
 }
 
 // Path is the settings file location. VELOSH_CONFIG overrides it.
@@ -63,9 +65,12 @@ func Load() (Config, error) {
 	if v := os.Getenv("VAULT_NAMESPACE"); v != "" {
 		c.Namespace = v
 	}
-	c.Address = strings.TrimRight(c.Address, "/")
+	c.Address = CleanAddress(c.Address)
 	return c, nil
 }
+
+// CleanAddress removes what would make two spellings of one address differ.
+func CleanAddress(s string) string { return strings.TrimRight(strings.TrimSpace(s), "/") }
 
 // Save writes the settings file so that only the current user can read it.
 func (c Config) Save() error {

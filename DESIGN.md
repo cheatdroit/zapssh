@@ -138,11 +138,11 @@ The generated config gives each host a plain internal name (`h0`, `h1`) because 
 | Time added on top of plain `ssh`, excluding the network trip to Vault | 20 ms |
 | Reconnecting to a server just used (Linux) | 50 ms |
 
-CI measures these and fails when a limit is exceeded. They hold because:
+Tests enforce the search and reconnect limits; the others are measured by hand. They hold because:
 
-1. **The list opens from a local copy**, made at login. The copy has names, addresses and users, but no secrets. The TUI will refresh it in the background. `velosh list` asks Vault again once the copy is 5 minutes old, or at once with `--refresh`, and falls back to the copy with a warning if Vault is unreachable.
+1. **The list opens from a local copy**, made at login. The copy has names, addresses and users, but no secrets. The TUI refreshes it in the background. `velosh list` asks Vault again once the copy is 5 minutes old, or at once with `--refresh`, and falls back to the copy with a warning if Vault is unreachable.
 2. **Vault requests run in parallel:** fresh server entry, credential and bastion credential. `ssh` starts only if the fresh entry matches the copy; otherwise the fresh one is used.
-3. **Connections are reused on Linux.** After the first connection, others to the same server share it for up to 5 minutes after the last session closes. `logout` and the 8-hour limit close them. Until then, access removed in Vault does not affect a reused connection. A setting turns reuse off.
+3. **Connections are reused on Linux.** After the first connection, others to the same server share it for up to 5 minutes after the last session closes. `logout` stops new sessions from using them, and an expired or new login never matches an old connection. Open sessions continue. Until then, access removed in Vault does not affect a reused connection. A setting turns reuse off.
 4. **No daemon, plugins or network checks at startup.**
 
 Windows OpenSSH does not support connection reuse, so every Windows connection is a full login. A new connection is mostly OpenSSH and the network, which the tool cannot shorten.
@@ -284,7 +284,7 @@ type Source interface {
 
 There is no general provider framework yet. AWS support should shape that interface when it is actually built.
 
-**Libraries:** Go, Cobra, Bubble Tea v2, Lip Gloss v2, Huh v2, `hashicorp/vault/api` (MPL-2.0), `zalando/go-keyring`, `golang.org/x/crypto/ssh`, `golang.org/x/sys`.
+**Libraries:** Go, Cobra, Bubble Tea v2, Lip Gloss v2, Bubbles v2, `hashicorp/vault/api` (MPL-2.0), `zalando/go-keyring`, `golang.org/x/crypto/ssh`, `golang.org/x/sys`.
 
 **License:** Apache-2.0.
 
@@ -306,6 +306,7 @@ Every failure says what happened and what to do next.
 - **Integration, on every change:** real OpenSSH servers against both Vault and OpenBao, for every login method, directly and through a bastion, and every refusal in [Access control](#access-control).
 - **Leak test:** connect using a marker secret, then search process arguments, environment, temporary files and output for it.
 - **TUI:** Backspace sent as both `0x08` and `0x7f` must delete a character in every field.
+- **Terminal prompts:** an interrupted question must stop reading and restore the terminal, or it takes keys meant for the TUI.
 - **Speed:** the limits in [Speed](#speed).
 - **Platforms:** Windows and Linux.
 
@@ -313,7 +314,9 @@ Every failure says what happened and what to do next.
 
 Step 1 is written and passes on Linux. It is not done until the same tests pass on Windows.
 
-Steps 2 and 3 are written and pass on Linux, with the same condition for Windows. Until the TUI exists, `edit` changes fields through flags.
+Steps 2 and 3 are written and pass on Linux, with the same condition for Windows.
+
+Step 4 is written and passes on Linux. Its form uses the Bubbles text input directly instead of Huh, so that every key's meaning inside a field is ours to decide.
 
 | Step | Result | Done when |
 |---|---|---|
@@ -343,11 +346,11 @@ Tests ran on Linux with OpenSSH 9.6 and OpenBao 2.7.4, first with a throwaway pr
 | Exit code and Vault user name in the server log | Both work |
 | Certificates through a bastion | Works with separate certificates; refused if either is missing |
 | Bastion options | Must be in the config file, because command-line options do not reach the bastion connection |
-| Speed, all on one machine | Plain `ssh` about 180 ms; reused connection 6 ms; preparing a certificate, including Vault, 3 ms |
+| Speed, all on one machine | Plain `ssh` about 180 ms; reused connection 6 ms with `ssh` alone, 15–60 ms from Enter to a prompt in the TUI; the TUI's first screen 29 ms; a search key press among 1,000 servers under 1 ms; preparing a certificate, including Vault, 3 ms |
 | Speed with 80 ms added to every Vault request | `list`: 171 ms from Vault, 6 ms from the local copy. `connect`: 450 ms before the copy, 281 ms with it. Through a bastion: 671 ms and 469 ms |
 | Loading a local copy of 1,000 servers | 5 ms |
 
-**Not tested yet:** running on Windows (the code compiles, and CI will run it), desktop keychains, private keys from KV, connection reuse together with certificates or a bastion, and saving a password after `LocalCommand` on Windows. Windows is the largest risk, so it is part of step 1.
+**Not tested yet:** running on Windows (the code compiles, and CI will run it), desktop keychains, and saving a password after `LocalCommand` on Windows. Windows is the largest risk, so it is part of step 1.
 
 ## Open questions
 

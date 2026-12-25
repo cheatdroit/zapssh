@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -102,6 +103,10 @@ type Options struct {
 	Command  []string // empty opens an interactive shell
 	ForceTTY bool
 
+	// SharePath is a socket for sharing this connection with later sessions.
+	// Empty means the connection is not shared.
+	SharePath string
+
 	Stdin          io.Reader
 	Stdout, Stderr io.Writer
 
@@ -167,7 +172,6 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	if userAgent := userAgent(); userAgent != "" {
 		setenv(envUserAgent, userAgent)
 	}
-	ended := make(chan struct{})
 	stop := make(chan struct{}, 1)
 	help := &helper{hops: hops, o: &o, stop: func() {
 		select {
@@ -196,10 +200,23 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		setenv("SSH_ASKPASS_REQUIRE", "force")
 	}
 
-	cfgPath, err := writeConfig(dir, hops, passwords > 0)
+	cfgPath, err := writeConfig(dir, hops, passwords > 0, o.SharePath)
 	if err != nil {
 		return res, err
 	}
+	// The full path matters: ssh reuses it to start the bastion connection.
+	cmd := exec.Command(sshPath, sshArgs(cfgPath, o)...)
+	cmd.Env = env
+	res, err = runSSH(ctx, cmd, o, stop)
+	help.mu.Lock()
+	defer help.mu.Unlock()
+	res.Asked = help.asked
+	// ssh itself fails with 255, so any other code came from the server.
+	res.Connected = help.connected || res.Code != 255
+	return res, err
+}
+
+func sshArgs(cfgPath string, o Options) []string {
 	args := []string{"-F", cfgPath}
 	if o.ForceTTY {
 		args = append(args, "-t")
@@ -208,10 +225,12 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	if len(o.Command) > 0 {
 		args = append(append(args, "--"), o.Command...)
 	}
+	return args
+}
 
-	// The full path matters: ssh reuses it to start the bastion connection.
-	cmd := exec.Command(sshPath, args...)
-	cmd.Env = env
+// runSSH starts ssh and waits for it. A message on stop ends it early.
+func runSSH(ctx context.Context, cmd *exec.Cmd, o Options, stop <-chan struct{}) (Result, error) {
+	var res Result
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = o.Stdin, o.Stdout, o.Stderr
 
 	// Stay alive so cleanup runs. The terminal already sends Ctrl+C to ssh;
@@ -223,10 +242,12 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		return res, err
 	}
 	if err := cmd.Start(); err != nil {
-		return res, fmt.Errorf("start %s: %w", sshPath, err)
+		return res, fmt.Errorf("start %s: %w", cmd.Path, err)
 	}
 	var interrupted atomic.Bool
+	ended, stopped := make(chan struct{}), make(chan struct{})
 	go func() {
+		defer close(stopped)
 		for {
 			select {
 			case s := <-signals:
@@ -243,8 +264,9 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		}
 	}()
 
-	err = cmd.Wait()
+	err := cmd.Wait()
 	close(ended)
+	<-stopped
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		err = nil
@@ -252,11 +274,14 @@ func Run(ctx context.Context, o Options) (Result, error) {
 			res.Code = 255 // ssh was killed by a signal
 		}
 	}
-	help.mu.Lock()
-	defer help.mu.Unlock()
-	res.Asked = help.asked
-	// ssh itself fails with 255, so any other code came from the server.
-	res.Connected = help.connected || res.Code != 255
+	if res.Code == 255 && !interrupted.Load() {
+		// ssh gets the same Ctrl+C and may end before we hear of it.
+		select {
+		case s := <-signals:
+			interrupted.Store(s == os.Interrupt)
+		case <-time.After(50 * time.Millisecond):
+		}
+	}
 	res.Interrupted = interrupted.Load()
 	return res, err
 }
@@ -284,11 +309,15 @@ func userAgent() string {
 const (
 	targetAlias  = "h0"
 	bastionAlias = "h1"
+
+	// shareSeconds is how long a connection stays open for reuse after its
+	// last session closed.
+	shareSeconds = "300"
 )
 
 // writeConfig writes the ssh config, and pinned host keys if there are any.
 // Every value was validated by the inventory package.
-func writeConfig(dir string, hops []Hop, reportLogin bool) (string, error) {
+func writeConfig(dir string, hops []Hop, reportLogin bool, sharePath string) (string, error) {
 	var cfg, known strings.Builder
 	knownPath := filepath.Join(dir, "known_hosts")
 	for i, h := range hops {
@@ -300,6 +329,15 @@ func writeConfig(dir string, hops []Hop, reportLogin bool) (string, error) {
 		set("User", s.User)
 		if i == 0 && len(hops) == 2 {
 			set("ProxyJump", bastionAlias)
+		}
+		if i == 0 && sharePath != "" {
+			set("ControlMaster", "auto")
+			set("ControlPath", configPath(sharePath))
+			set("ControlPersist", shareSeconds)
+			// Notice quickly when the network has gone, for example after
+			// a laptop slept, so a dead connection is not offered for long.
+			set("ServerAliveInterval", "10")
+			set("ServerAliveCountMax", "2")
 		}
 		if i == 0 && reportLogin {
 			set("PermitLocalCommand", "yes")

@@ -3,13 +3,10 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
-	"golang.org/x/crypto/ssh"
 
 	"velosh/internal/app"
 	"velosh/internal/inventory"
@@ -92,7 +89,7 @@ func addCmd() *cobra.Command {
 					return needFlag(err, "--principal")
 				}
 			}
-			if s.KeyFile, err = absKeyFile(s.KeyFile); err != nil {
+			if s.KeyFile, err = app.KeyFilePath(s.KeyFile); err != nil {
 				return err
 			}
 			cred, err := credential(s, f.importKey, true)
@@ -118,27 +115,6 @@ func needFlag(err error, flag string) error {
 	return err
 }
 
-func absKeyFile(p string) (string, error) {
-	if p == "" {
-		return "", nil
-	}
-	if rest, ok := strings.CutPrefix(filepath.ToSlash(p), "~/"); ok {
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
-		}
-		p = filepath.Join(home, rest)
-	}
-	p, err := filepath.Abs(p)
-	if err != nil {
-		return "", err
-	}
-	if _, err := os.Stat(p); err != nil {
-		return "", fmt.Errorf("key file: %w", err)
-	}
-	return p, nil
-}
-
 // credential collects the secret that a login method keeps in Vault. It
 // returns nil if there is nothing to store.
 func credential(s inventory.Server, importKey string, required bool) (*vault.Credential, error) {
@@ -156,23 +132,9 @@ func credential(s inventory.Server, importKey string, required bool) (*vault.Cre
 		}
 		return &vault.Credential{Password: pw}, nil
 	case s.Auth == inventory.AuthVaultKey && importKey != "":
-		pem, err := os.ReadFile(importKey)
-		if err != nil {
-			return nil, err
-		}
-		cred := vault.Credential{PrivateKey: string(pem)}
-		_, err = ssh.ParseRawPrivateKey(pem)
-		var locked *ssh.PassphraseMissingError
-		if errors.As(err, &locked) {
-			if cred.Passphrase, err = secret("Passphrase for " + importKey + ": "); err != nil {
-				return nil, err
-			}
-			_, err = ssh.ParseRawPrivateKeyWithPassphrase(pem, []byte(cred.Passphrase))
-		}
-		if err != nil {
-			return nil, fmt.Errorf("%s is not a usable private key: %w", importKey, err)
-		}
-		return &cred, nil
+		return app.KeyCredential(importKey, func() (string, error) {
+			return secret("Passphrase for " + importKey + ": ")
+		})
 	case s.Auth == inventory.AuthVaultKey && required:
 		return nil, errors.New("--import-key is needed for this login method")
 	}
@@ -218,7 +180,7 @@ func editCmd() *cobra.Command {
 				return errors.New("say what to change, for example --host 10.0.0.5; see: velosh edit --help")
 			}
 			var err error
-			if f.s.KeyFile, err = absKeyFile(f.s.KeyFile); err != nil {
+			if f.s.KeyFile, err = app.KeyFilePath(f.s.KeyFile); err != nil {
 				return err
 			}
 			update := func(s *inventory.Server) {

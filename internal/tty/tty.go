@@ -3,67 +3,60 @@
 package tty
 
 import (
-	"bufio"
 	"errors"
-	"fmt"
-	"io"
-	"strings"
 	"sync"
-
-	"golang.org/x/term"
 )
-
-// ErrNoTerminal means nobody can be asked.
-var ErrNoTerminal = errors.New("no terminal to ask on")
 
 var (
-	mu      sync.Mutex
-	restore func()
+	// ErrNoTerminal means nobody can be asked.
+	ErrNoTerminal = errors.New("no terminal to ask on")
+	// ErrCanceled means Cancel ended the question.
+	ErrCanceled = errors.New("the question was canceled")
 )
+
+var (
+	asking  sync.Mutex // one question at a time
+	mu      sync.Mutex
+	pending *pendingAsk
+)
+
+type pendingAsk struct {
+	stop func()
+	done chan struct{}
+}
 
 // Ask shows prompt and returns one line. Typing is invisible when hide is set.
 func Ask(prompt string, hide bool) (string, error) {
-	in, out, err := open()
-	if err != nil {
-		return "", ErrNoTerminal
-	}
-	defer in.Close()
-	if out != in {
-		defer out.Close()
-	}
-	fd := int(in.Fd())
-	if !term.IsTerminal(fd) {
-		return "", ErrNoTerminal
-	}
-	fmt.Fprint(out, prompt)
-	if !hide {
-		line, err := bufio.NewReader(in).ReadString('\n')
-		if err != nil && !errors.Is(err, io.EOF) {
-			return "", err
-		}
-		return strings.TrimRight(line, "\r\n"), nil
-	}
-	old, err := term.GetState(fd)
-	if err != nil {
-		return "", err
-	}
-	mu.Lock()
-	restore = func() { _ = term.Restore(fd, old); fmt.Fprintln(out) }
-	mu.Unlock()
-	b, err := term.ReadPassword(fd)
-	mu.Lock()
-	restore = nil
-	mu.Unlock()
-	fmt.Fprintln(out)
-	return string(b), err
+	asking.Lock()
+	defer asking.Unlock()
+	return ask(prompt, hide)
 }
 
-// Restore makes typing visible again if a hidden question was interrupted.
-func Restore() {
+// begin makes the current question cancelable until the returned func is called.
+func begin(stop func()) (end func()) {
+	p := &pendingAsk{stop, make(chan struct{})}
 	mu.Lock()
-	defer mu.Unlock()
-	if restore != nil {
-		restore()
-		restore = nil
+	pending = p
+	mu.Unlock()
+	return func() {
+		mu.Lock()
+		pending = nil
+		mu.Unlock()
+		close(p.done)
+	}
+}
+
+// Cancel ends a question nobody will answer any more, and waits until it has
+// stopped reading and typing is visible again. Without this, it would take
+// keys meant for whatever uses the terminal next.
+func Cancel() {
+	mu.Lock()
+	p := pending
+	if p != nil {
+		p.stop()
+	}
+	mu.Unlock()
+	if p != nil {
+		waitDone(p.done)
 	}
 }

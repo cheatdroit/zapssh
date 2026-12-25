@@ -68,6 +68,7 @@ func (a *App) openVault() (err error) {
 		if !time.Now().Before(a.Session.Expires) {
 			_ = keychain.Delete(sessionKey(cfg))
 			copyFor(cfg, a.Session.User).remove()
+			a.stopReuse(reuseShared)
 			return ErrExpired
 		}
 		a.copy = copyFor(cfg, a.Session.User)
@@ -110,6 +111,7 @@ func (a *App) Logout(ctx context.Context) error {
 	if a.LoginErr != nil {
 		return a.LoginErr
 	}
+	a.stopReuse(reuseShared)
 	rerr := a.vault.Revoke(ctx)
 	a.copy.remove()
 	if err := keychain.Delete(sessionKey(a.Config)); err != nil {

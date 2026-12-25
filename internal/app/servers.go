@@ -50,6 +50,17 @@ func (a *App) Servers(ctx context.Context, refresh bool) (List, error) {
 	return shared, nil
 }
 
+// Copied returns what is known without the network, for showing at once.
+func (a *App) Copied() []inventory.Server {
+	personal, _ := loadPersonal()
+	list, _, _ := a.copy.load()
+	for _, s := range personal {
+		list = append(list, s)
+	}
+	inventory.Sort(list)
+	return list
+}
+
 func (a *App) shared(ctx context.Context, refresh bool) (List, error) {
 	if a.LoginErr != nil {
 		return List{}, a.LoginErr

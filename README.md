@@ -2,7 +2,7 @@
 
 Fast SSH for teams that keep access in HashiCorp Vault or OpenBao. Log in once, see the servers you may use, and connect. No shared keys, no server passwords, and no separate `vault` CLI.
 
-**Status: early development.** Certificates, stored passwords and keys, and saved personal passwords work, directly and through a bastion. There is no TUI yet, and Windows is untested. See [DESIGN.md](DESIGN.md) for the plan.
+**Status: early development.** Certificates, stored passwords and keys, and saved personal passwords work, directly and through a bastion. The interactive list works, and repeat connections are instant on Linux. Windows is untested. See [DESIGN.md](DESIGN.md) for the plan.
 
 ## Try it
 
@@ -53,6 +53,26 @@ If `list` finds no server list, the demo is still starting; try again in a few s
 ```bash
 docker compose -f demo/compose.yaml down -v
 ```
+
+## The interactive list
+
+Run `velosh` on its own:
+
+```bash
+./velosh
+```
+
+Type to search, and press Enter to connect. When you leave the server, you are back in the list.
+
+| Key | Action |
+|---|---|
+| Enter | Connect |
+| Ctrl+N, Ctrl+E, Ctrl+D | Add, edit, remove |
+| Ctrl+L | Log in to Vault |
+| Ctrl+R | Refresh |
+| Esc | Clear the search, then quit |
+
+On Linux, a server you connected to stays open in the background for 5 minutes after you leave it, so the next connection skips the login. `velosh logout` ends this for shared servers. To turn it off, put `reuse_connections: false` in velosh's `config.yaml`.
 
 ## Use it without Vault
 

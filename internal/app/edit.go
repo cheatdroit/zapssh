@@ -4,7 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
+
+	"golang.org/x/crypto/ssh"
 
 	"velosh/internal/inventory"
 	"velosh/internal/keychain"
@@ -81,6 +85,7 @@ func (a *App) change(ctx context.Context, env string, cred *vault.Credential, na
 		if err := edit(servers); err != nil {
 			return err
 		}
+		a.stopReuse(reusePersonal)
 		return savePersonal(servers)
 	}
 	if a.LoginErr != nil {
@@ -131,4 +136,58 @@ func passwordKey(s inventory.Server) string {
 }
 
 // Forget deletes a saved password from the keychain.
-func (a *App) Forget(s inventory.Server) error { return keychain.Delete(passwordKey(s)) }
+func (a *App) Forget(s inventory.Server) error {
+	a.stopReuse(reusePersonal)
+	return keychain.Delete(passwordKey(s))
+}
+
+// KeyFilePath turns what a user typed into a full path to an existing file.
+func KeyFilePath(p string) (string, error) {
+	if p == "" {
+		return "", nil
+	}
+	if rest, ok := strings.CutPrefix(filepath.ToSlash(p), "~/"); ok {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		p = filepath.Join(home, rest)
+	}
+	p, err := filepath.Abs(p)
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(p); err != nil {
+		return "", fmt.Errorf("key file: %w", err)
+	}
+	return p, nil
+}
+
+// KeyCredential reads a private key file to store in Vault. passphrase is
+// called only if the key needs one.
+func KeyCredential(path string, passphrase func() (string, error)) (*vault.Credential, error) {
+	path, err := KeyFilePath(path)
+	if err != nil {
+		return nil, err
+	}
+	pem, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	cred := vault.Credential{PrivateKey: string(pem)}
+	_, err = ssh.ParseRawPrivateKey(pem)
+	var locked *ssh.PassphraseMissingError
+	if errors.As(err, &locked) {
+		if cred.Passphrase, err = passphrase(); err != nil {
+			return nil, err
+		}
+		if cred.Passphrase == "" {
+			return nil, errors.New("this private key needs its passphrase")
+		}
+		_, err = ssh.ParseRawPrivateKeyWithPassphrase(pem, []byte(cred.Passphrase))
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%s is not a usable private key: %w", path, err)
+	}
+	return &cred, nil
+}

@@ -61,7 +61,8 @@ func newRoot() *cobra.Command {
 		SilenceUsage:  true,
 		SilenceErrors: true,
 	}
-	root.AddCommand(loginCmd(), logoutCmd(), statusCmd(), listCmd(), connectCmd())
+	root.AddCommand(loginCmd(), logoutCmd(), statusCmd(), listCmd(), connectCmd(),
+		addCmd(), editCmd(), removeCmd(), forgetCmd())
 	return root
 }
 
@@ -104,7 +105,7 @@ func loginCmd() *cobra.Command {
 					cfg.Username = answer
 				}
 			}
-			password, err := askPassword(in)
+			password, err := askPassword(in, "Password: ")
 			if err != nil {
 				return err
 			}
@@ -144,7 +145,7 @@ func ask(in *bufio.Reader, prompt string) (string, error) {
 }
 
 // askPassword hides typing on a terminal and otherwise reads one line.
-func askPassword(in *bufio.Reader) (string, error) {
+func askPassword(in *bufio.Reader, prompt string) (string, error) {
 	fd := int(os.Stdin.Fd())
 	if !term.IsTerminal(fd) {
 		line, err := in.ReadString('\n')
@@ -166,7 +167,7 @@ func askPassword(in *bufio.Reader) (string, error) {
 		err error
 	}
 	got := make(chan answer, 1)
-	fmt.Fprint(os.Stderr, "Password: ")
+	fmt.Fprint(os.Stderr, prompt)
 	go func() {
 		b, err := term.ReadPassword(fd)
 		got <- answer{b, err}
@@ -182,6 +183,11 @@ func askPassword(in *bufio.Reader) (string, error) {
 	}
 }
 
+// secret asks for one secret, from the terminal or standard input.
+func secret(prompt string) (string, error) {
+	return askPassword(bufio.NewReader(os.Stdin), prompt)
+}
+
 func logoutCmd() *cobra.Command {
 	return &cobra.Command{
 		Use:   "logout",
@@ -189,12 +195,12 @@ func logoutCmd() *cobra.Command {
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			a, err := app.Open()
-			if errors.Is(err, app.ErrNotLoggedIn) || errors.Is(err, app.ErrExpired) {
-				fmt.Fprintln(cmd.OutOrStdout(), "You are already logged out.")
-				return nil
-			}
 			if err != nil {
 				return err
+			}
+			if errors.Is(a.LoginErr, app.ErrNotLoggedIn) || errors.Is(a.LoginErr, app.ErrExpired) {
+				fmt.Fprintln(cmd.OutOrStdout(), "You are already logged out.")
+				return nil
 			}
 			if err := a.Logout(cmd.Context()); err != nil {
 				return err
@@ -220,6 +226,10 @@ func statusCmd() *cobra.Command {
 			a, err := app.Open()
 			if err != nil {
 				return err
+			}
+			if a.Config.Address == "" {
+				fmt.Fprintln(out, "Vault:   not used; to use your team's servers: velosh login")
+				return nil
 			}
 			fmt.Fprintln(out, "Vault:  ", a.Config.Address)
 			if err := a.Check(cmd.Context()); err != nil {
@@ -330,18 +340,18 @@ func connectCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			code, err := a.Connect(cmd.Context(), args[0], sshexec.Options{
+			res, err := a.Connect(cmd.Context(), args[0], sshexec.Options{
 				Command: args[1:], ForceTTY: tty,
 				Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
 			})
+			for _, n := range res.Notes {
+				fmt.Fprintln(cmd.ErrOrStderr(), "velosh:", n)
+			}
 			if err != nil {
 				return err
 			}
-			if code == 255 {
-				fmt.Fprintf(os.Stderr, "velosh: ssh failed. If it said \"Permission denied\", Vault issued a certificate but the server refused it: check the server's trusted CA and principals.\n")
-			}
-			if code != 0 {
-				return exitCode(code)
+			if res.Code != 0 {
+				return exitCode(res.Code)
 			}
 			return nil
 		},

@@ -2,7 +2,7 @@
 
 Fast SSH for teams that keep access in HashiCorp Vault or OpenBao. Log in once, see the servers you may use, and connect. No shared keys, no server passwords, and no separate `vault` CLI.
 
-**Status: early development.** Certificate logins work, directly and through a bastion. There is no TUI and no password support yet. See [DESIGN.md](DESIGN.md) for the plan.
+**Status: early development.** Certificates, stored passwords and keys, and saved personal passwords work, directly and through a bastion. There is no TUI yet, and Windows is untested. See [DESIGN.md](DESIGN.md) for the plan.
 
 ## Try it
 
@@ -36,6 +36,12 @@ Log in with username `asha` and password `demo`:
 ./velosh connect db-01
 ```
 
+`old-01` only accepts a password. velosh fetches it from Vault, so you are not asked:
+
+```bash
+./velosh connect old-01
+```
+
 `asha` has no production access, so Vault refuses this:
 
 ```bash
@@ -48,9 +54,29 @@ If `list` finds no server list, the demo is still starting; try again in a few s
 docker compose -f demo/compose.yaml down -v
 ```
 
+## Use it without Vault
+
+Add a server and connect. You type the password once; after it works, it is saved in your system's keychain. With the demo running, the password here is `demo-old`:
+
+```bash
+./velosh add my-server --host 127.0.0.1 --port 12202 --user deploy
+```
+
+```bash
+./velosh connect my-server
+```
+
+To use a key file instead of a password:
+
+```bash
+./velosh add my-ec2 --host 203.0.113.7 --user ubuntu --key-file ~/.ssh/my-ec2.pem
+```
+
+`velosh forget my-server` deletes a saved password, and `velosh remove my-server` removes the server. On Linux without a desktop keychain, such as WSL, passwords are remembered for 8 hours or until restart.
+
 ## Use it with your own Vault
 
-[demo/setup.sh](demo/setup.sh) contains every Vault step: signing roles, the server list, a policy and a user. [demo/sshd/sshd_config](demo/sshd/sshd_config) shows what each server needs. [DESIGN.md](DESIGN.md#access-control) explains why environments need separate principals.
+[demo/setup.sh](demo/setup.sh) contains every Vault step: signing roles, the server list, a policy and a user. People whose policy allows it can also manage shared servers with `velosh add --env <environment>`, `edit` and `remove`. [demo/sshd/sshd_config](demo/sshd/sshd_config) shows what each server needs. [DESIGN.md](DESIGN.md#access-control) explains why environments need separate principals.
 
 ## Speed
 
@@ -61,6 +87,7 @@ docker compose -f demo/compose.yaml down -v
 - Each connection uses a new key and a certificate valid for about two minutes. Both stay in memory.
 - The Vault login lasts at most 8 hours. It is kept in Windows Credential Manager, the Linux desktop keychain, or the Linux kernel keyring, never in a file.
 - The local copy of the server list contains names, addresses and users, but no credentials. `logout` deletes it.
+- A password is sent only after the server's identity is verified, and saved only after it has worked.
 - A changed host key always stops the connection.
 
 ## License

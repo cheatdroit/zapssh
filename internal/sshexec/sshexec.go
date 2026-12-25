@@ -1,7 +1,8 @@
 // Package sshexec prepares and runs the user's own OpenSSH client.
 //
-// Keys and certificates live only in this process's memory and are offered to
-// ssh through a private agent. The files written for ssh contain no secrets.
+// Keys, certificates and passwords live only in this process's memory. ssh gets
+// them through a private agent or helper socket. The files written for ssh
+// contain no secrets.
 package sshexec
 
 import (
@@ -11,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -18,6 +20,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
@@ -25,9 +28,9 @@ import (
 	"velosh/internal/inventory"
 )
 
-// Key is a single-use key pair and, once added, its certificate.
+// Key is a private key held in memory, with a certificate if it has one.
 type Key struct {
-	private ed25519.PrivateKey
+	private any
 	public  ssh.PublicKey
 	cert    *ssh.Certificate
 }
@@ -67,48 +70,135 @@ func (k *Key) SetCertificate(signed string) error {
 	return nil
 }
 
+// ParseKey reads a stored private key.
+func ParseKey(pem, passphrase string) (*Key, error) {
+	var raw any
+	var err error
+	if passphrase == "" {
+		raw, err = ssh.ParseRawPrivateKey([]byte(pem))
+	} else {
+		raw, err = ssh.ParseRawPrivateKeyWithPassphrase([]byte(pem), []byte(passphrase))
+	}
+	if err != nil {
+		return nil, err
+	}
+	signer, err := ssh.NewSignerFromKey(raw)
+	if err != nil {
+		return nil, err
+	}
+	return &Key{private: raw, public: signer.PublicKey()}, nil
+}
+
+// Hop is one server on the way. Key is set for certificates and stored keys.
+type Hop struct {
+	Server inventory.Server
+	Key    *Key
+}
+
 // Options describe one connection.
 type Options struct {
-	Target   inventory.Server
-	Bastion  *inventory.Server
-	Keys     []*Key
+	Target   Hop
+	Bastion  *Hop
 	Command  []string // empty opens an interactive shell
 	ForceTTY bool
 
 	Stdin          io.Reader
 	Stdout, Stderr io.Writer
+
+	// Password supplies a server's password, at most once per server, after
+	// ssh has verified the server's identity.
+	Password func(inventory.Server) (string, error)
+	// Ask passes any other question from ssh to the user.
+	Ask func(prompt string, hide bool) (string, error)
+	// Connected is called once a password login has succeeded.
+	Connected func()
 }
 
-// Run connects and returns ssh's exit code, which is the remote command's.
-func Run(ctx context.Context, o Options) (int, error) {
+// Result says how a connection ended.
+type Result struct {
+	Code        int                // ssh's exit code, which is the remote command's
+	Connected   bool               // meaningful only if Asked is not empty
+	Asked       []inventory.Server // servers that asked for a password, in order
+	Interrupted bool               // Ctrl+C
+}
+
+// Run connects and waits for the session to end.
+func Run(ctx context.Context, o Options) (Result, error) {
+	var res Result
 	sshPath, err := FindSSH()
 	if err != nil {
-		return 0, err
+		return res, err
 	}
 	dir, err := privateDir()
 	if err != nil {
-		return 0, err
+		return res, err
 	}
 	defer os.RemoveAll(dir)
 
-	keyring := agent.NewKeyring()
-	for _, k := range o.Keys {
-		if k.cert == nil {
-			return 0, errors.New("internal error: key has no certificate")
-		}
-		if err := keyring.Add(agent.AddedKey{PrivateKey: k.private, Certificate: k.cert}); err != nil {
-			return 0, err
-		}
+	hops := []Hop{o.Target}
+	if o.Bastion != nil {
+		hops = append(hops, *o.Bastion)
 	}
-	socket, stop, err := serveAgent(keyring, dir)
-	if err != nil {
-		return 0, fmt.Errorf("start the key agent: %w", err)
-	}
-	defer stop()
+	env := os.Environ()
+	setenv := func(k, v string) { env = append(env, k+"="+v) }
 
-	cfgPath, err := writeConfig(dir, o)
+	keyring := agent.NewKeyring()
+	keys, passwords := 0, 0
+	for _, h := range hops {
+		if h.Key != nil {
+			if err := keyring.Add(agent.AddedKey{PrivateKey: h.Key.private, Certificate: h.Key.cert}); err != nil {
+				return res, err
+			}
+			keys++
+		}
+		if usesPassword(h.Server) {
+			passwords++
+		}
+	}
+	if keys > 0 {
+		l, path, err := listen(dir, "agent")
+		if err != nil {
+			return res, fmt.Errorf("start the key agent: %w", err)
+		}
+		defer l.Close()
+		go serveAgent(l, keyring)
+		setenv(envAgent, path)
+	}
+	if userAgent := userAgent(); userAgent != "" {
+		setenv(envUserAgent, userAgent)
+	}
+	ended := make(chan struct{})
+	stop := make(chan struct{}, 1)
+	help := &helper{hops: hops, o: &o, stop: func() {
+		select {
+		case stop <- struct{}{}:
+		default:
+		}
+	}}
+	if passwords > 0 {
+		if len(hops) == 2 && passwords == 2 && hops[0].Server.User == hops[1].Server.User &&
+			promptName(hops[0].Server) == promptName(hops[1].Server) {
+			return res, fmt.Errorf("%s and its bastion have the same user and address, so their password prompts can't be told apart; give both a host_key", hops[0].Server.FullName())
+		}
+		self, err := os.Executable()
+		if err != nil {
+			return res, err
+		}
+		l, path, err := listen(dir, "helper")
+		if err != nil {
+			return res, fmt.Errorf("start the password helper: %w", err)
+		}
+		defer l.Close()
+		go help.serve(l)
+		setenv(envHelper, path)
+		setenv(envSelf, self)
+		setenv("SSH_ASKPASS", self)
+		setenv("SSH_ASKPASS_REQUIRE", "force")
+	}
+
+	cfgPath, err := writeConfig(dir, hops, passwords > 0)
 	if err != nil {
-		return 0, err
+		return res, err
 	}
 	args := []string{"-F", cfgPath}
 	if o.ForceTTY {
@@ -121,7 +211,7 @@ func Run(ctx context.Context, o Options) (int, error) {
 
 	// The full path matters: ssh reuses it to start the bastion connection.
 	cmd := exec.Command(sshPath, args...)
-	cmd.Env = append(os.Environ(), "SSH_AUTH_SOCK="+socket)
+	cmd.Env = env
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = o.Stdin, o.Stdout, o.Stderr
 
 	// Stay alive so cleanup runs. The terminal already sends Ctrl+C to ssh;
@@ -130,35 +220,65 @@ func Run(ctx context.Context, o Options) (int, error) {
 	signal.Notify(signals, append(forwardedSignals, os.Interrupt)...)
 	defer signal.Stop(signals)
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return res, err
 	}
 	if err := cmd.Start(); err != nil {
-		return 0, fmt.Errorf("start %s: %w", sshPath, err)
+		return res, fmt.Errorf("start %s: %w", sshPath, err)
 	}
-	done := make(chan struct{})
-	defer close(done)
+	var interrupted atomic.Bool
 	go func() {
 		for {
 			select {
 			case s := <-signals:
-				if s != os.Interrupt {
+				if s == os.Interrupt {
+					interrupted.Store(true)
+				} else {
 					_ = cmd.Process.Signal(s)
 				}
-			case <-done:
+			case <-stop:
+				endProcess(cmd.Process)
+			case <-ended:
 				return
 			}
 		}
 	}()
 
 	err = cmd.Wait()
+	close(ended)
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
-		if code := ee.ExitCode(); code >= 0 {
-			return code, nil
+		err = nil
+		if res.Code = ee.ExitCode(); res.Code < 0 {
+			res.Code = 255 // ssh was killed by a signal
 		}
-		return 255, nil // ssh was killed by a signal
 	}
-	return 0, err
+	help.mu.Lock()
+	defer help.mu.Unlock()
+	res.Asked = help.asked
+	// ssh itself fails with 255, so any other code came from the server.
+	res.Connected = help.connected || res.Code != 255
+	res.Interrupted = interrupted.Load()
+	return res, err
+}
+
+func serveAgent(l net.Listener, a agent.Agent) {
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			return
+		}
+		go func() {
+			defer c.Close()
+			_ = agent.ServeAgent(a, c)
+		}()
+	}
+}
+
+func userAgent() string {
+	if s := os.Getenv("SSH_AUTH_SOCK"); s != "" {
+		return s
+	}
+	return defaultUserAgent
 }
 
 const (
@@ -168,37 +288,57 @@ const (
 
 // writeConfig writes the ssh config, and pinned host keys if there are any.
 // Every value was validated by the inventory package.
-func writeConfig(dir string, o Options) (string, error) {
-	type hop struct {
-		alias  string
-		server inventory.Server
-	}
-	hops := []hop{{targetAlias, o.Target}}
-	if o.Bastion != nil {
-		hops = append(hops, hop{bastionAlias, *o.Bastion})
-	}
+func writeConfig(dir string, hops []Hop, reportLogin bool) (string, error) {
 	var cfg, known strings.Builder
 	knownPath := filepath.Join(dir, "known_hosts")
-	for _, h := range hops {
-		s := h.server
-		fmt.Fprintf(&cfg, "Host %s\n  HostName %s\n  Port %d\n  User %s\n", h.alias, s.Host, s.Port, s.User)
-		if h.alias == targetAlias && o.Bastion != nil {
-			fmt.Fprintf(&cfg, "  ProxyJump %s\n", bastionAlias)
+	for i, h := range hops {
+		s := h.Server
+		set := func(key, value string) { fmt.Fprintf(&cfg, "  %s %s\n", key, value) }
+		fmt.Fprintf(&cfg, "Host %s\n", []string{targetAlias, bastionAlias}[i])
+		set("HostName", s.Host)
+		set("Port", strconv.Itoa(s.Port))
+		set("User", s.User)
+		if i == 0 && len(hops) == 2 {
+			set("ProxyJump", bastionAlias)
+		}
+		if i == 0 && reportLogin {
+			set("PermitLocalCommand", "yes")
+			set("LocalCommand", connectedCommand)
+		}
+		switch s.Auth {
+		case inventory.AuthPassword, inventory.AuthVaultPassword:
+			set("PubkeyAuthentication", "no")
+			set("PreferredAuthentications", "password,keyboard-interactive")
+			set("NumberOfPasswordPrompts", "1")
+		case inventory.AuthAgent:
+			// Name the agent: ssh passes its own choice on to the bastion
+			// connection, which may need a different one.
+			if userAgent() == "" {
+				set("IdentityAgent", "none")
+			} else {
+				set("IdentityAgent", "$"+envUserAgent)
+			}
+			if s.KeyFile != "" {
+				set("IdentityFile", configPath(s.KeyFile))
+				set("IdentitiesOnly", "yes")
+			}
+		default:
+			set("IdentityAgent", "$"+envAgent)
+			set("IdentityFile", "none")
+			set("PreferredAuthentications", "publickey")
 		}
 		if s.HostKey != "" {
 			fmt.Fprintf(&known, "%s %s\n", s.FullName(), s.HostKey)
-			fmt.Fprintf(&cfg, "  HostKeyAlias %s\n  StrictHostKeyChecking yes\n  UserKnownHostsFile %s\n  GlobalKnownHostsFile %s\n  UpdateHostKeys no\n",
-				s.FullName(), configPath(knownPath), configPath(knownPath))
+			set("HostKeyAlias", s.FullName())
+			set("StrictHostKeyChecking", "yes")
+			set("UserKnownHostsFile", configPath(knownPath))
+			set("GlobalKnownHostsFile", configPath(knownPath))
+			set("UpdateHostKeys", "no")
 		} else {
-			cfg.WriteString("  StrictHostKeyChecking ask\n")
+			set("StrictHostKeyChecking", "ask")
 		}
 	}
 	cfg.WriteString(`Host *
-  IdentityAgent SSH_AUTH_SOCK
-  IdentityFile none
-  PreferredAuthentications publickey
-  PasswordAuthentication no
-  KbdInteractiveAuthentication no
   ForwardAgent no
   ControlMaster no
   ControlPath none

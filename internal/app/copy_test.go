@@ -32,11 +32,7 @@ func TestListUsesCopy(t *testing.T) {
 	first := mustList(t, a, false)
 
 	n := w.vault.requests.Load()
-	again, err := Open() // as a new command would
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := mustList(t, again, false); len(got.Servers) != len(first.Servers) || w.vault.requests.Load() != n {
+	if got := mustList(t, open(t), false); len(got.Servers) != len(first.Servers) || w.vault.requests.Load() != n {
 		t.Errorf("second list: %d servers, %d requests to Vault", len(got.Servers), w.vault.requests.Load()-n)
 	}
 

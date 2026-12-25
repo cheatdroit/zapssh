@@ -11,6 +11,7 @@ import (
 
 	"velosh/internal/config"
 	"velosh/internal/keychain"
+	"velosh/internal/tty"
 	"velosh/internal/vault"
 )
 
@@ -22,10 +23,15 @@ var (
 
 // App is one invocation's state.
 type App struct {
-	Config  config.Config
-	Session vault.Session
-	vault   *vault.Client
-	copy    listCopy // empty when VAULT_TOKEN is used
+	Config   config.Config
+	Session  vault.Session
+	LoginErr error // why Vault can't be used; personal servers still work
+
+	vault *vault.Client
+	copy  listCopy // empty when VAULT_TOKEN is used
+
+	// ask puts a question to the user at the terminal.
+	ask func(prompt string, hide bool) (string, error)
 }
 
 func sessionKey(c config.Config) string { return "session|" + c.Address + "|" + c.Namespace }
@@ -36,32 +42,38 @@ func Open() (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{Config: cfg}
+	a := &App{Config: cfg, ask: tty.Ask}
+	a.LoginErr = a.openVault()
+	return a, nil
+}
+
+func (a *App) openVault() (err error) {
+	cfg := a.Config
 	if cfg.Address == "" {
-		return nil, ErrNotLoggedIn
+		return ErrNotLoggedIn
 	}
 	if t := os.Getenv("VAULT_TOKEN"); t != "" {
 		a.Session = vault.Session{Token: t, User: "VAULT_TOKEN"}
 	} else {
 		raw, err := keychain.Get(sessionKey(cfg))
 		if errors.Is(err, keychain.ErrNotFound) {
-			return nil, ErrNotLoggedIn
+			return ErrNotLoggedIn
 		}
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if err := json.Unmarshal([]byte(raw), &a.Session); err != nil {
-			return nil, ErrNotLoggedIn
+			return ErrNotLoggedIn
 		}
 		if !time.Now().Before(a.Session.Expires) {
 			_ = keychain.Delete(sessionKey(cfg))
 			copyFor(cfg, a.Session.User).remove()
-			return nil, ErrExpired
+			return ErrExpired
 		}
 		a.copy = copyFor(cfg, a.Session.User)
 	}
 	a.vault, err = vault.New(cfg, a.Session.Token)
-	return a, err
+	return err
 }
 
 // Login authenticates, then saves the settings and the session.
@@ -76,7 +88,7 @@ func Login(ctx context.Context, cfg config.Config, password string) (vault.Sessi
 	}
 	raw, err := json.Marshal(s)
 	if err == nil {
-		err = keychain.Set(sessionKey(cfg), string(raw), time.Until(s.Expires))
+		_, err = keychain.Set(sessionKey(cfg), string(raw), time.Until(s.Expires))
 	}
 	if err == nil {
 		err = cfg.Save()
@@ -95,6 +107,9 @@ func (a *App) Logout(ctx context.Context) error {
 	if os.Getenv("VAULT_TOKEN") != "" {
 		return errors.New("this login comes from VAULT_TOKEN; unset that variable instead")
 	}
+	if a.LoginErr != nil {
+		return a.LoginErr
+	}
 	rerr := a.vault.Revoke(ctx)
 	a.copy.remove()
 	if err := keychain.Delete(sessionKey(a.Config)); err != nil {
@@ -108,6 +123,9 @@ func (a *App) Logout(ctx context.Context) error {
 
 // Check asks Vault whether the login still works.
 func (a *App) Check(ctx context.Context) error {
+	if a.LoginErr != nil {
+		return a.LoginErr
+	}
 	if err := a.vault.Check(ctx); errors.Is(err, vault.ErrDenied) {
 		return ErrExpired
 	} else if err != nil {

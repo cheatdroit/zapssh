@@ -16,16 +16,17 @@ const service = "velosh"
 // ErrNotFound means nothing is stored under the key.
 var ErrNotFound = errors.New("not found in keychain")
 
-// Set stores value. ttl limits its life where the store supports expiry.
-func Set(key, value string, ttl time.Duration) error {
-	err := keyring.Set(service, key, value)
-	if err == nil {
-		return nil
+// Set stores value. lasting is false when it is only in the kernel keyring,
+// where it disappears after ttl or a restart.
+func Set(key, value string, ttl time.Duration) (lasting bool, err error) {
+	if err = keyring.Set(service, key, value); err == nil {
+		_ = fallbackDelete(key) // an older value must not resurface
+		return true, nil
 	}
 	if ferr := fallbackSet(key, value, ttl); ferr != nil {
-		return errors.Join(err, ferr)
+		return false, errors.Join(err, ferr)
 	}
-	return nil
+	return false, nil
 }
 
 // Get returns the stored value or ErrNotFound.

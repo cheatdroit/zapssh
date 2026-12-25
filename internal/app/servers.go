@@ -26,9 +26,34 @@ type List struct {
 	Warnings []error
 }
 
-// Servers returns the server list, from the local copy when it is recent
-// enough and refresh is false.
+// Servers returns personal and shared servers. Shared ones come from the local
+// copy when it is recent enough and refresh is false.
 func (a *App) Servers(ctx context.Context, refresh bool) (List, error) {
+	personal, err := loadPersonal()
+	if err != nil {
+		return List{}, err
+	}
+	shared, err := a.shared(ctx, refresh)
+	switch {
+	case err == nil:
+	case len(personal) == 0 && a.Config.Address == "":
+		return List{}, errors.New("no servers yet; add your own with: velosh add, or use your team's with: velosh login")
+	case len(personal) == 0:
+		return List{}, err
+	case a.Config.Address != "": // otherwise Vault is simply not used here
+		shared.Warnings = append(shared.Warnings, fmt.Errorf("showing personal servers only: %w", err))
+	}
+	for _, s := range personal {
+		shared.Servers = append(shared.Servers, s)
+	}
+	inventory.Sort(shared.Servers)
+	return shared, nil
+}
+
+func (a *App) shared(ctx context.Context, refresh bool) (List, error) {
+	if a.LoginErr != nil {
+		return List{}, a.LoginErr
+	}
 	copied, saved, ok := a.copy.load()
 	age := time.Since(saved)
 	if ok && !refresh && age >= 0 && age < copyAge {
@@ -66,7 +91,11 @@ func (a *App) fetch(ctx context.Context) (List, error) {
 	for i, env := range envs {
 		g.Go(func() error {
 			r := &results[i]
-			if r.raw, r.err = a.vault.Inventory(ctx, env); r.err == nil {
+			if env == inventory.Personal {
+				r.err = fmt.Errorf("the environment name %q is reserved for servers on this computer; rename it in Vault", env)
+				return nil
+			}
+			if r.raw, _, r.err = a.vault.Inventory(ctx, env); r.err == nil {
 				r.servers, r.err = inventory.Parse(env, r.raw)
 			}
 			return nil
@@ -110,7 +139,10 @@ func (r route) equal(o route) bool {
 	return r.target == o.target && (r.bastion == nil || *r.bastion == *o.bastion)
 }
 
-var errNoServer = errors.New("no such server")
+var (
+	errNoServer = errors.New("no such server")
+	errBadName  = errors.New("not a valid server name")
+)
 
 // pick resolves "environment/name" or an unambiguous short name.
 func pick(all []inventory.Server, name string) (route, error) {
@@ -141,7 +173,7 @@ func pick(all []inventory.Server, name string) (route, error) {
 
 // current reads a server's entry from Vault by its full name.
 func (a *App) current(ctx context.Context, env, name string) (route, error) {
-	raw, err := a.vault.Inventory(ctx, env)
+	raw, _, err := a.vault.Inventory(ctx, env)
 	switch {
 	case errors.Is(err, vault.ErrDenied):
 		a.copy.remove() // access changed, so the copy is wrong
@@ -163,55 +195,104 @@ func (a *App) current(ctx context.Context, env, name string) (route, error) {
 	return pick(all, env+"/"+name)
 }
 
-// prepare finds a server and gets its certificates.
-//
-// When the local copy knows the server, the certificates are requested at the
-// same time as the current entry. They are used only if the entry has not
-// changed, so a stale copy costs time but never decides where to connect.
-func (a *App) prepare(ctx context.Context, name string) (route, []*sshexec.Key, error) {
+// login is what one hop needs. A personal password is not here: it is looked
+// up or typed only once ssh has verified the server.
+type login struct {
+	key      *sshexec.Key
+	password string
+}
+
+func checkName(name string) error {
 	env, short, full := strings.Cut(name, "/")
 	if full && !(inventory.ValidName(env) && inventory.ValidName(short)) || !full && !inventory.ValidName(name) {
-		return route{}, nil, fmt.Errorf("%q is not a valid server name", name)
+		return fmt.Errorf("%w: %q", errBadName, name)
 	}
+	return nil
+}
 
+// known looks a name up without the network: among personal servers and in the
+// local copy. personal reports that no more checking is needed.
+func (a *App) known(name string) (r route, personal bool, err error) {
+	if err := checkName(name); err != nil {
+		return r, false, err
+	}
+	mine, err := loadPersonal()
+	if err != nil {
+		return r, false, err
+	}
+	var all []inventory.Server
+	for _, s := range mine {
+		all = append(all, s)
+	}
 	copied, _, _ := a.copy.load()
-	guess, guessErr := pick(copied, name)
-	if guessErr != nil && !full {
-		// Unknown or ambiguous here, so look in every environment.
-		l, err := a.fetch(ctx)
-		if err != nil {
-			return route{}, nil, err
-		}
-		r, err := pick(l.Servers, name)
-		if len(l.Warnings) > 0 {
-			// The name might also exist in the list that could not be read.
-			return route{}, nil, fmt.Errorf("%w; use the full name, environment/%s", errors.Join(l.Warnings...), name)
-		}
-		if err != nil {
-			return route{}, nil, err
-		}
-		keys, err := a.keys(ctx, r)
-		return r, keys, err
+	r, err = pick(append(all, copied...), name)
+	if err == nil && r.target.Env == inventory.Personal {
+		return r, true, nil
 	}
-	if guessErr != nil {
-		r, err := a.current(ctx, env, short)
-		if err != nil {
-			return route{}, nil, err
+	if a.LoginErr != nil || strings.HasPrefix(name, inventory.Personal+"/") {
+		if err == nil || errors.Is(err, errNoServer) && a.LoginErr != nil && a.Config.Address != "" && !strings.HasPrefix(name, inventory.Personal+"/") {
+			err = a.LoginErr // it may be a shared server
 		}
-		keys, err := a.keys(ctx, r)
-		return r, keys, err
+		return r, true, err
+	}
+	return r, false, err
+}
+
+// locate returns a server's current entry, without its login.
+func (a *App) locate(ctx context.Context, name string) (route, error) {
+	guess, done, err := a.known(name)
+	if done || errors.Is(err, errBadName) {
+		return guess, err
+	}
+	if err == nil {
+		return a.current(ctx, guess.target.Env, guess.target.Name)
+	}
+	if env, short, full := strings.Cut(name, "/"); full {
+		return a.current(ctx, env, short)
+	}
+	// Unknown or ambiguous here, so look in every environment.
+	l, err := a.Servers(ctx, true)
+	if err != nil {
+		return route{}, err
+	}
+	if len(l.Warnings) > 0 {
+		// The name might also exist in the list that could not be read.
+		return route{}, fmt.Errorf("%w; use the full name, environment/%s", errors.Join(l.Warnings...), name)
+	}
+	return pick(l.Servers, name)
+}
+
+// prepare finds a server and gets the logins for it and its bastion.
+//
+// When the local copy knows the server, the logins are requested at the same
+// time as the current entry. They are used only if the entry has not changed,
+// so a stale copy costs time but never decides where to connect.
+func (a *App) prepare(ctx context.Context, name string) (route, []login, error) {
+	guess, done, err := a.known(name)
+	if errors.Is(err, errBadName) || done && err != nil {
+		return route{}, nil, err
+	}
+	if done || err != nil {
+		r := guess
+		if !done {
+			if r, err = a.locate(ctx, name); err != nil {
+				return route{}, nil, err
+			}
+		}
+		logins, err := a.logins(ctx, r)
+		return r, logins, err
 	}
 
-	type signed struct {
-		keys []*sshexec.Key
-		err  error
+	type early struct {
+		logins []login
+		err    error
 	}
-	early := make(chan signed, 1)
+	ch := make(chan early, 1)
 	earlyCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	go func() {
-		keys, err := a.keys(earlyCtx, guess)
-		early <- signed{keys, err}
+		logins, err := a.logins(earlyCtx, guess)
+		ch <- early{logins, err}
 	}()
 	r, err := a.current(ctx, guess.target.Env, guess.target.Name)
 	if err != nil {
@@ -222,50 +303,74 @@ func (a *App) prepare(ctx context.Context, name string) (route, []*sshexec.Key, 
 	}
 	if !r.equal(guess) {
 		a.copy.remove()
-		keys, err := a.keys(ctx, r)
-		return r, keys, err
+		logins, err := a.logins(ctx, r)
+		return r, logins, err
 	}
-	s := <-early
-	return r, s.keys, s.err
+	e := <-ch
+	return r, e.logins, e.err
 }
 
-// keys gets a fresh certificate for each hop, in parallel.
-func (a *App) keys(ctx context.Context, r route) ([]*sshexec.Key, error) {
+// logins gets what each hop needs from Vault, in parallel.
+func (a *App) logins(ctx context.Context, r route) ([]login, error) {
 	hops := []inventory.Server{r.target}
 	if r.bastion != nil {
 		hops = append(hops, *r.bastion)
 	}
-	keys := make([]*sshexec.Key, len(hops))
+	out := make([]login, len(hops))
 	g, gctx := errgroup.WithContext(ctx)
 	for i, s := range hops {
-		g.Go(func() error {
-			k, err := sshexec.NewKey()
-			if err != nil {
-				return err
+		g.Go(func() (err error) {
+			switch s.Auth {
+			case inventory.AuthCertificate:
+				out[i].key, err = a.certificate(gctx, ctx, s)
+			case inventory.AuthVaultPassword, inventory.AuthVaultKey:
+				out[i], err = a.stored(gctx, ctx, s)
 			}
-			signed, err := a.vault.SignKey(gctx, s.Role, s.Principal, k.PublicKey())
-			switch {
-			case errors.Is(err, vault.ErrDenied):
-				return a.denied(ctx, fmt.Sprintf("your account isn't allowed to connect to %s; ask your Vault administrator", s.FullName()))
-			case errors.Is(err, vault.ErrNotFound):
-				return fmt.Errorf("Vault has no SSH role %q, which %s needs", s.Role, s.FullName())
-			case err != nil:
-				return fmt.Errorf("get a certificate for %s: %w", s.FullName(), err)
-			}
-			keys[i] = k
-			return k.SetCertificate(signed)
+			return err
 		})
 	}
-	return keys, g.Wait()
+	return out, g.Wait()
 }
 
-// Connect opens a session and returns its exit code. o supplies the command
-// and streams; the server and keys are filled in here.
-func (a *App) Connect(ctx context.Context, name string, o sshexec.Options) (int, error) {
-	r, keys, err := a.prepare(ctx, name)
+// certificate and stored take a second context for telling an ended login
+// from a missing permission, because the first is cancelled as soon as any
+// hop fails.
+func (a *App) certificate(ctx, checkCtx context.Context, s inventory.Server) (*sshexec.Key, error) {
+	k, err := sshexec.NewKey()
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
-	o.Target, o.Bastion, o.Keys = r.target, r.bastion, keys
-	return sshexec.Run(ctx, o)
+	signed, err := a.vault.SignKey(ctx, s.Role, s.Principal, k.PublicKey())
+	switch {
+	case errors.Is(err, vault.ErrDenied):
+		return nil, a.denied(checkCtx, fmt.Sprintf("your account isn't allowed to connect to %s; ask your Vault administrator", s.FullName()))
+	case errors.Is(err, vault.ErrNotFound):
+		return nil, fmt.Errorf("Vault has no SSH role %q, which %s needs", s.Role, s.FullName())
+	case err != nil:
+		return nil, fmt.Errorf("get a certificate for %s: %w", s.FullName(), err)
+	}
+	return k, k.SetCertificate(signed)
+}
+
+func (a *App) stored(ctx, checkCtx context.Context, s inventory.Server) (login, error) {
+	cred, err := a.vault.Credential(ctx, s.Env, s.Name)
+	switch {
+	case errors.Is(err, vault.ErrDenied):
+		return login{}, a.denied(checkCtx, fmt.Sprintf("your account isn't allowed to use the login for %s; ask your Vault administrator", s.FullName()))
+	case errors.Is(err, vault.ErrNotFound):
+		return login{}, fmt.Errorf("Vault has no stored login for %s", s.FullName())
+	case err != nil:
+		return login{}, fmt.Errorf("get the login for %s: %w", s.FullName(), err)
+	}
+	if s.Auth == inventory.AuthVaultPassword {
+		if cred.Password == "" || strings.ContainsAny(cred.Password, "\r\n") {
+			return login{}, fmt.Errorf("the login stored in Vault for %s has no usable password", s.FullName())
+		}
+		return login{password: cred.Password}, nil
+	}
+	k, err := sshexec.ParseKey(cred.PrivateKey, cred.Passphrase)
+	if err != nil {
+		return login{}, fmt.Errorf("the private key stored in Vault for %s can't be used; check the key and its passphrase", s.FullName())
+	}
+	return login{key: k}, nil
 }

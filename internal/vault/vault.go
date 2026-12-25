@@ -24,6 +24,8 @@ var (
 	ErrDenied = errors.New("vault refused the request")
 	// ErrNotFound means the path holds nothing.
 	ErrNotFound = errors.New("not found in vault")
+	// ErrConflict means someone else changed the data first.
+	ErrConflict = errors.New("someone else changed this list at the same time; try again")
 	// ErrUnreachable means no answer came back from Vault.
 	ErrUnreachable = errors.New("can't reach Vault")
 	// ErrBadLogin means the username or password was wrong.
@@ -145,16 +147,89 @@ func (c *Client) Environments(ctx context.Context) ([]string, error) {
 	return out, nil
 }
 
-// Inventory returns one environment's raw server list.
-func (c *Client) Inventory(ctx context.Context, env string) ([]byte, error) {
-	sec, err := c.api.Logical().ReadWithContext(ctx, c.cfg.KVMount+"/data/"+c.cfg.Prefix+"/inventory/"+env)
+func (c *Client) inventoryPath(env string) string {
+	return c.cfg.KVMount + "/data/" + c.cfg.Prefix + "/inventory/" + env
+}
+
+func (c *Client) credentialPath(env, name string) string {
+	return c.cfg.KVMount + "/data/" + c.cfg.Prefix + "/credentials/" + env + "/" + name
+}
+
+// Inventory returns one environment's raw server list and its version, for
+// WriteInventory. The version is valid even with ErrNotFound.
+func (c *Client) Inventory(ctx context.Context, env string) ([]byte, int, error) {
+	sec, err := c.api.Logical().ReadWithContext(ctx, c.inventoryPath(env))
 	if err != nil {
-		return nil, c.wrap(err)
+		return nil, 0, c.wrap(err)
+	}
+	if sec == nil {
+		return nil, 0, ErrNotFound
+	}
+	version := 0
+	if meta, ok := sec.Data["metadata"].(map[string]any); ok {
+		if n, ok := meta["version"].(json.Number); ok {
+			v, _ := n.Int64()
+			version = int(v)
+		}
+	}
+	if sec.Data["data"] == nil { // the latest version was deleted
+		return nil, version, ErrNotFound
+	}
+	raw, err := json.Marshal(sec.Data["data"])
+	return raw, version, err
+}
+
+// WriteInventory saves a list if nobody has changed it since version.
+func (c *Client) WriteInventory(ctx context.Context, env string, raw []byte, version int) error {
+	_, err := c.api.Logical().WriteWithContext(ctx, c.inventoryPath(env), map[string]any{
+		"data":    json.RawMessage(raw),
+		"options": map[string]any{"cas": version},
+	})
+	var re *api.ResponseError
+	if errors.As(err, &re) && re.StatusCode == http.StatusBadRequest && strings.Contains(strings.Join(re.Errors, " "), "check-and-set") {
+		return ErrConflict
+	}
+	return c.wrap(err)
+}
+
+// Credential is a stored password, or a private key with its passphrase.
+type Credential struct {
+	Password   string `json:"password,omitempty"`
+	PrivateKey string `json:"private_key,omitempty"`
+	Passphrase string `json:"passphrase,omitempty"`
+}
+
+// Credential reads a server's stored login.
+func (c *Client) Credential(ctx context.Context, env, name string) (Credential, error) {
+	var cred Credential
+	sec, err := c.api.Logical().ReadWithContext(ctx, c.credentialPath(env, name))
+	if err != nil {
+		return cred, c.wrap(err)
 	}
 	if sec == nil || sec.Data["data"] == nil {
-		return nil, ErrNotFound
+		return cred, ErrNotFound
 	}
-	return json.Marshal(sec.Data["data"])
+	raw, err := json.Marshal(sec.Data["data"])
+	if err != nil {
+		return cred, err
+	}
+	if json.Unmarshal(raw, &cred) != nil {
+		// The parser's own error could quote the secret.
+		return Credential{}, errors.New("the stored credential has an unexpected format")
+	}
+	return cred, nil
+}
+
+// WriteCredential stores a server's login.
+func (c *Client) WriteCredential(ctx context.Context, env, name string, cred Credential) error {
+	_, err := c.api.Logical().WriteWithContext(ctx, c.credentialPath(env, name), map[string]any{"data": cred})
+	return c.wrap(err)
+}
+
+// DeleteCredential removes the current version of a server's login.
+func (c *Client) DeleteCredential(ctx context.Context, env, name string) error {
+	_, err := c.api.Logical().DeleteWithContext(ctx, c.credentialPath(env, name))
+	return c.wrap(err)
 }
 
 // SignKey asks Vault to sign an SSH public key and returns the certificate.

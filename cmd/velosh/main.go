@@ -5,6 +5,12 @@ import (
 	"os"
 
 	"velosh/internal/cli"
+	"velosh/internal/sshexec"
 )
 
-func main() { os.Exit(cli.Main(os.Args[1:])) }
+func main() {
+	if code, done := sshexec.HelperMain(); done {
+		os.Exit(code)
+	}
+	os.Exit(cli.Main(os.Args[1:]))
+}

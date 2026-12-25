@@ -7,11 +7,15 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
-
-	"golang.org/x/crypto/ssh/agent"
 )
 
 var forwardedSignals = []os.Signal{syscall.SIGTERM, syscall.SIGHUP}
+
+const (
+	defaultUserAgent = ""
+	// The shell expands the variable, so any path works.
+	connectedCommand = `"$` + envSelf + `" ` + connectedArg
+)
 
 // privateDir creates a folder only this user can enter. Unix sockets have a
 // path limit of about 100 bytes, so a long temporary folder is avoided.
@@ -27,12 +31,13 @@ func privateDir() (string, error) {
 	return os.MkdirTemp("/tmp", "velosh-")
 }
 
-func serveAgent(a agent.Agent, dir string) (string, func(), error) {
-	path := filepath.Join(dir, "agent")
+func listen(dir, name string) (net.Listener, string, error) {
+	path := filepath.Join(dir, name)
 	l, err := net.Listen("unix", path)
-	if err != nil {
-		return "", nil, err
-	}
-	go acceptLoop(l, a)
-	return path, func() { l.Close() }, nil
+	return l, path, err
 }
+
+// endProcess lets ssh close its bastion connection before it exits.
+func endProcess(p *os.Process) { _ = p.Signal(syscall.SIGTERM) }
+
+func dial(path string) (net.Conn, error) { return net.Dial("unix", path) }

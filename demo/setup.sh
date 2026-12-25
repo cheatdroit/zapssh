@@ -3,7 +3,7 @@
 set -eu
 
 until bao status >/dev/null 2>&1; do sleep 0.3; done
-for h in web bastion db; do until [ -s "/shared/$h.pub" ]; do sleep 0.3; done; done
+for h in web bastion db old; do until [ -s "/shared/$h.pub" ]; do sleep 0.3; done; done
 
 # Certificate signing: one role per environment, plus one for its bastion.
 bao secrets list | grep -q '^ssh/' || {
@@ -31,9 +31,13 @@ bao kv put -mount=secret velosh/inventory/uat - <<JSON
   "db-01":  {"host": "db", "user": "deploy", "auth": "certificate",
              "principal": "uat-deploy", "bastion": "gateway", "host_key": "$(key db)"},
   "gateway": {"host": "127.0.0.1", "port": 12200, "user": "deploy", "auth": "certificate",
-             "principal": "uat-bastion", "role": "uat-bastion", "host_key": "$(key bastion)"}
+             "principal": "uat-bastion", "role": "uat-bastion", "host_key": "$(key bastion)"},
+  "old-01": {"host": "127.0.0.1", "port": 12202, "user": "deploy", "auth": "vault-password",
+             "host_key": "$(key old)"}
 }}
 JSON
+# The password of the older server. velosh fetches it for each connection.
+bao kv put -mount=secret velosh/credentials/uat/old-01 password=demo-old
 bao kv put -mount=secret velosh/inventory/production - <<JSON
 {"version": 1, "servers": {
   "web-01": {"host": "127.0.0.1", "port": 12201, "user": "deploy", "auth": "certificate",
@@ -45,6 +49,7 @@ JSON
 bao policy write velosh-uat - <<'HCL'
 path "secret/metadata/velosh/inventory/"  { capabilities = ["list"] }
 path "secret/data/velosh/inventory/uat"   { capabilities = ["read"] }
+path "secret/data/velosh/credentials/uat/*" { capabilities = ["read"] }
 path "ssh/sign/uat"                       { capabilities = ["update"] }
 path "ssh/sign/uat-bastion"               { capabilities = ["update"] }
 HCL

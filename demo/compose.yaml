@@ -15,7 +15,7 @@ services:
 
   setup:
     image: openbao/openbao:2.7.4
-    depends_on: [openbao, web, bastion, db]
+    depends_on: [openbao, web, bastion, db, old]
     entrypoint: ["/bin/sh", "/setup.sh"]
     user: root
     environment: { BAO_ADDR: "http://openbao:8200", BAO_TOKEN: demo-root }
@@ -40,6 +40,13 @@ services:
     hostname: db
     environment: { PRINCIPAL: uat-deploy }
     networks: [private]
+
+  # An older server that only knows passwords.
+  old:
+    <<: *sshd
+    hostname: old
+    environment: { PRINCIPAL: none, PASSWORD: demo-old }
+    ports: ["127.0.0.1:12202:22"]
 
 networks:
   private: { internal: true }

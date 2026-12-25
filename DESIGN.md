@@ -47,7 +47,8 @@ velosh forget <server>     delete a saved password
 ```
 
 - A server's full name is `environment/name`, such as `production/web-01`. The short name works when it is unambiguous; otherwise the command lists the matches and stops.
-- `add` writes to the personal list unless `--env production` is given.
+- `add` writes to the personal list unless `--env production` is given. Personal servers use the environment name `personal`, which is reserved.
+- Shared servers may use `certificate`, `vault-password`, `vault-key` or `agent`. Personal ones may use `password` or `agent`.
 - Passwords and keys are typed at a prompt or read from standard input. No flag accepts a secret, so none reaches shell history.
 - `connect` returns the remote command's exit code.
 
@@ -104,7 +105,7 @@ Vault sets the real limit through `token_ttl=8h` and `token_max_ttl=8h`. The too
 
 The user's installed OpenSSH runs every session. The tool prepares credentials and starts `ssh`; it does not implement a terminal or the SSH protocol. OpenSSH 8.4 or newer is required.
 
-For each connection the tool writes a temporary SSH config containing no secrets and runs `ssh -F <that file>`. This stops personal settings such as `IdentityAgent none` from breaking a connection. The personal SSH config is therefore ignored, except by the `agent` method.
+For each connection the tool writes a temporary SSH config containing no secrets and runs `ssh -F <that file>`. This stops personal settings such as `IdentityAgent none` from breaking a connection. The personal SSH config is therefore ignored.
 
 | Method | Where the credential comes from | How it reaches `ssh` |
 |---|---|---|
@@ -112,17 +113,19 @@ For each connection the tool writes a temporary SSH config containing no secrets
 | `vault-key` | Private key in Vault KV | Same in-memory agent |
 | `vault-password` | Password in Vault KV | One-time `SSH_ASKPASS` helper |
 | `password` | Typed once, then the OS keychain | Same helper |
-| `agent` | User's own keys or agent | Plain `ssh`, unchanged |
+| `agent` | User's own keys or agent, or a named key file | Plain `ssh` |
 
 **Certificates.** `velosh` creates an Ed25519 key pair in memory, asks Vault to sign the public half, and offers both to `ssh` through a private agent socket (a named pipe on Windows). The private key is never written to disk. Certificates last two minutes, which only has to cover the login; an open session continues after expiry. Agent forwarding is off.
 
 **Passwords.** `ssh` calls `velosh` back as its askpass helper, which fetches the password over a private, single-use socket. The password never appears in arguments, environment variables or files.
 
-OpenSSH also sends its "is this host key correct?" question to that same helper. Password connections must therefore always use `StrictHostKeyChecking=yes`, and the helper answers only the expected password prompt. If the host is unknown, `velosh` first runs an `ssh` that offers no credentials, so OpenSSH asks the user directly, and only then makes the real connection.
+OpenSSH sends every question to that helper, including "is this host key correct?". The helper itself answers only the exact password prompt of a server on the route, once per connection. Anything else is shown to the user, so an unknown server must be confirmed before its password is asked for or sent. If the helper has no answer, it stops `ssh`; otherwise `ssh` would send an empty password, which the server counts as a failed login.
+
+A successful login is reported by OpenSSH's `LocalCommand`. Only then is a typed password saved. Saved passwords belong to a user, host and port, so editing an entry never sends an old password to a different server.
 
 **Bastions.** A server entry can name a bastion, which is itself an entry in the same environment. OpenSSH's `ProxyJump` makes the connection, so the bastion never sees the target's credentials. Each hop has its own credential and its own strict host key check. For certificates, the tool requests two in parallel: the bastion's allows forwarding but no terminal, and the target's allows a terminal but no forwarding. v0.1 supports one bastion per server.
 
-The generated config gives each host a plain internal name (`h0`, `h1`) because `ProxyJump` rejects `/`. It sets `HostKeyAlias` to the full server name, so each password prompt names exactly which server is asking and the helper can never send one server's password to another.
+The generated config gives each host a plain internal name (`h0`, `h1`) because `ProxyJump` rejects `/`. When a host key is pinned it sets `HostKeyAlias` to the full server name; otherwise the user's existing `known_hosts` entries keep working. Password prompts name the server either way. If a server and its bastion would produce the same prompt, the tool refuses and asks for pinned host keys.
 
 **Host keys.** A server entry can carry its host key, in which case it is enforced and nobody is asked. Otherwise the user's `known_hosts` applies. A changed key always stops the connection, and there is no option to skip this.
 
@@ -310,7 +313,7 @@ Every failure says what happened and what to do next.
 
 Step 1 is written and passes on Linux. It is not done until the same tests pass on Windows.
 
-Step 2 is written and passes on Linux, with the same condition for Windows.
+Steps 2 and 3 are written and pass on Linux, with the same condition for Windows. Until the TUI exists, `edit` changes fields through flags.
 
 | Step | Result | Done when |
 |---|---|---|
@@ -344,7 +347,7 @@ Tests ran on Linux with OpenSSH 9.6 and OpenBao 2.7.4, first with a throwaway pr
 | Speed with 80 ms added to every Vault request | `list`: 171 ms from Vault, 6 ms from the local copy. `connect`: 450 ms before the copy, 281 ms with it. Through a bastion: 671 ms and 469 ms |
 | Loading a local copy of 1,000 servers | 5 ms |
 
-**Not tested yet:** running on Windows (the code compiles, and CI will run it), desktop keychains, private keys from KV, connection reuse together with certificates or a bastion, and the credential-free host key check. Windows is the largest risk, so it is part of step 1.
+**Not tested yet:** running on Windows (the code compiles, and CI will run it), desktop keychains, private keys from KV, connection reuse together with certificates or a bastion, and saving a password after `LocalCommand` on Windows. Windows is the largest risk, so it is part of step 1.
 
 ## Open questions
 

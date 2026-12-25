@@ -12,14 +12,33 @@ import (
 	"io"
 	"net"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
 	"golang.org/x/crypto/ssh"
 )
 
-// AuthCertificate logs in with a short-lived certificate signed by Vault.
-const AuthCertificate = "certificate"
+// Login methods.
+const (
+	AuthCertificate   = "certificate"    // short-lived certificate signed by Vault
+	AuthVaultPassword = "vault-password" // password kept in Vault
+	AuthVaultKey      = "vault-key"      // private key kept in Vault
+	AuthPassword      = "password"       // typed once, then in the OS keychain
+	AuthAgent         = "agent"          // the user's own SSH keys or agent
+)
+
+// Personal is the environment of servers kept only on this computer.
+const Personal = "personal"
+
+// Logins lists the methods an environment may use, its default first.
+// Shared servers may not use "password": their secrets belong in Vault.
+func Logins(env string) []string {
+	if env == Personal {
+		return []string{AuthPassword, AuthAgent}
+	}
+	return []string{AuthCertificate, AuthVaultPassword, AuthVaultKey, AuthAgent}
+}
 
 // Server is one entry. Env and Name are filled in from where it was found.
 type Server struct {
@@ -34,6 +53,7 @@ type Server struct {
 	Role      string `json:"role,omitempty"`
 	Bastion   string `json:"bastion,omitempty"`
 	HostKey   string `json:"host_key,omitempty"`
+	KeyFile   string `json:"key_file,omitempty"` // personal servers only
 }
 
 // FullName is environment/name.
@@ -76,7 +96,7 @@ func Parse(env string, data []byte) (map[string]Server, error) {
 		if s.Port == 0 {
 			s.Port = 22
 		}
-		if s.Role == "" {
+		if s.Role == "" && s.Auth == AuthCertificate {
 			s.Role = env
 		}
 		if err := s.validate(); err != nil {
@@ -112,14 +132,26 @@ func (s *Server) validate() error {
 	if !userRE.MatchString(s.User) {
 		return fmt.Errorf("invalid user %q", s.User)
 	}
-	if !ValidName(s.Role) {
-		return fmt.Errorf("invalid role %q", s.Role)
+	if !slices.Contains(Logins(s.Env), s.Auth) {
+		return fmt.Errorf("login method %q can't be used here; choose from: %s", s.Auth, strings.Join(Logins(s.Env), ", "))
 	}
-	if s.Auth != AuthCertificate {
-		return fmt.Errorf("login method %q is not supported yet; this version supports %q", s.Auth, AuthCertificate)
+	if s.Auth == AuthCertificate {
+		if !ValidName(s.Role) {
+			return fmt.Errorf("invalid role %q", s.Role)
+		}
+		if !ValidName(s.Principal) {
+			return fmt.Errorf("invalid or missing principal %q", s.Principal)
+		}
+	} else if s.Role != "" || s.Principal != "" {
+		return fmt.Errorf("role and principal are only for the %s login method", AuthCertificate)
 	}
-	if !ValidName(s.Principal) {
-		return fmt.Errorf("invalid or missing principal %q", s.Principal)
+	if s.KeyFile != "" {
+		if s.Env != Personal || s.Auth != AuthAgent {
+			return fmt.Errorf("a key file is only for personal servers with the %s login method", AuthAgent)
+		}
+		if strings.ContainsFunc(s.KeyFile, func(r rune) bool { return r < ' ' || r == '"' || r == 0x7f }) {
+			return errors.New("invalid key file path")
+		}
 	}
 	if s.HostKey != "" {
 		key, _, options, rest, err := ssh.ParseAuthorizedKey([]byte(s.HostKey))
@@ -130,6 +162,11 @@ func (s *Server) validate() error {
 		s.HostKey = strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
 	}
 	return nil
+}
+
+// Encode writes a list in the form Parse reads.
+func Encode(servers map[string]Server) ([]byte, error) {
+	return json.Marshal(document{Version: 1, Servers: servers})
 }
 
 // Sort orders servers by environment, then name.

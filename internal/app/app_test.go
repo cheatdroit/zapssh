@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -24,11 +25,20 @@ import (
 
 	"velosh/internal/config"
 	"velosh/internal/sshexec"
+	"velosh/internal/tty"
 	"velosh/internal/vault"
 )
 
 // These tests run the real ssh client against small in-process servers, so
 // they also prove that the agent works with Windows OpenSSH.
+
+func TestMain(m *testing.M) {
+	// ssh starts this program as its password helper.
+	if code, done := sshexec.HelperMain(); done {
+		os.Exit(code)
+	}
+	os.Exit(m.Run())
+}
 
 func newSigner(t *testing.T) ssh.Signer {
 	t.Helper()
@@ -48,6 +58,12 @@ func authorizedKey(k ssh.PublicKey) string {
 }
 
 type sshServer struct {
+	password atomic.Value // string; set to accept password logins
+	keyboard atomic.Bool  // ask for it with keyboard-interactive instead
+	both     atomic.Bool  // or offer both ways, like many real servers
+	key      ssh.PublicKey
+	tries    atomic.Int32
+
 	port     int
 	hostKey  string
 	sessions atomic.Int32
@@ -60,6 +76,9 @@ func startSSH(t *testing.T, ca ssh.PublicKey, principal string) *sshServer {
 	host := newSigner(t)
 	srv := &sshServer{hostKey: authorizedKey(host.PublicKey())}
 	cfg := &ssh.ServerConfig{PublicKeyCallback: func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+		if srv.key != nil && bytes.Equal(key.Marshal(), srv.key.Marshal()) {
+			return &ssh.Permissions{Extensions: map[string]string{"permit-port-forwarding": ""}}, nil
+		}
 		cert, ok := key.(*ssh.Certificate)
 		if !ok || !bytes.Equal(cert.SignatureKey.Marshal(), ca.Marshal()) {
 			return nil, errors.New("not a certificate from the trusted CA")
@@ -69,6 +88,21 @@ func startSSH(t *testing.T, ca ssh.PublicKey, principal string) *sshServer {
 		}
 		return &cert.Permissions, nil
 	}}
+	check := func(pw string) (*ssh.Permissions, error) {
+		srv.tries.Add(1)
+		if want, _ := srv.password.Load().(string); want == "" || pw != want {
+			return nil, errors.New("wrong password")
+		}
+		return &ssh.Permissions{Extensions: map[string]string{"permit-port-forwarding": ""}}, nil
+	}
+	byPassword := func(_ ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) { return check(string(pw)) }
+	byKeyboard := func(_ ssh.ConnMetadata, ask ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
+		a, err := ask("", "", []string{"Password: "}, []bool{false})
+		if err != nil || len(a) != 1 {
+			return nil, errors.New("no answer")
+		}
+		return check(a[0])
+	}
 	cfg.AddHostKey(host)
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -82,7 +116,14 @@ func startSSH(t *testing.T, ca ssh.PublicKey, principal string) *sshServer {
 			if err != nil {
 				return
 			}
-			go srv.serve(c, cfg)
+			offer := *cfg
+			if !srv.keyboard.Load() || srv.both.Load() {
+				offer.PasswordCallback = byPassword
+			}
+			if srv.keyboard.Load() {
+				offer.KeyboardInteractiveCallback = byKeyboard
+			}
+			go srv.serve(c, &offer)
 		}
 	}()
 	return srv
@@ -156,6 +197,8 @@ func (srv *sshServer) serve(c net.Conn, cfg *ssh.ServerConfig) {
 type fakeVault struct {
 	ca        ssh.Signer
 	inventory map[string]any // by environment; nil means access refused
+	creds     map[string]any // by environment/name
+	version   int            // of every server list
 	extension map[string]string
 	tokenOK   atomic.Bool
 	ttl       int
@@ -209,7 +252,33 @@ func (v *fakeVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			deny(403, "permission denied")
 			return
 		}
-		reply(200, map[string]any{"data": map[string]any{"data": inv}})
+		if r.Method != http.MethodGet {
+			if cas := body["options"].(map[string]any)["cas"]; cas != float64(v.version) {
+				deny(400, "check-and-set parameter did not match the current version")
+				return
+			}
+			v.version++
+			v.inventory[strings.TrimPrefix(path, "secret/data/velosh/inventory/")] = body["data"]
+			reply(200, map[string]any{})
+			return
+		}
+		reply(200, map[string]any{"data": map[string]any{"data": inv, "metadata": map[string]any{"version": v.version}}})
+	case strings.HasPrefix(path, "secret/data/velosh/credentials/"):
+		name := strings.TrimPrefix(path, "secret/data/velosh/credentials/")
+		switch r.Method {
+		case http.MethodGet:
+			if c, ok := v.creds[name]; ok {
+				reply(200, map[string]any{"data": map[string]any{"data": c}})
+			} else {
+				deny(404, "")
+			}
+		case http.MethodDelete:
+			delete(v.creds, name)
+			w.WriteHeader(204)
+		default:
+			v.creds[name] = body["data"]
+			reply(200, map[string]any{})
+		}
 	case strings.HasPrefix(path, "ssh/sign/"):
 		ext, ok := v.extension[strings.TrimPrefix(path, "ssh/sign/")]
 		if !ok {
@@ -268,7 +337,7 @@ func setup(t *testing.T) *world {
 		}
 		return m
 	}
-	w.vault = &fakeVault{ca: ca, ttl: 32 * 3600,
+	w.vault = &fakeVault{ca: ca, ttl: 32 * 3600, version: 3, creds: map[string]any{},
 		extension: map[string]string{"uat": "permit-pty", "uat-bastion": "permit-port-forwarding"},
 		inventory: map[string]any{
 			"production": nil,
@@ -298,10 +367,17 @@ func (w *world) login(t *testing.T) *App {
 	if _, err := Login(t.Context(), w.cfg, "right"); err != nil {
 		t.Fatal(err)
 	}
+	return open(t)
+}
+
+// open acts like a new command. Nobody is at the terminal unless a test says so.
+func open(t *testing.T) *App {
+	t.Helper()
 	a, err := Open()
 	if err != nil {
 		t.Fatal(err)
 	}
+	a.ask = func(string, bool) (string, error) { return "", tty.ErrNoTerminal }
 	return a
 }
 
@@ -313,8 +389,8 @@ func run(t *testing.T, a *App, server string, command ...string) (code int, stdo
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 	var out, errOut bytes.Buffer
-	code, err = a.Connect(ctx, server, sshexec.Options{Command: command, Stdout: &out, Stderr: &errOut})
-	return code, out.String(), errOut.String(), err
+	res, err := a.Connect(ctx, server, sshexec.Options{Command: command, Stdout: &out, Stderr: &errOut})
+	return res.Code, out.String(), errOut.String() + strings.Join(res.Notes, "\n"), err
 }
 
 func TestConnect(t *testing.T) {
@@ -384,7 +460,7 @@ func TestList(t *testing.T) {
 
 func TestLogin(t *testing.T) {
 	w := setup(t)
-	if _, err := Open(); !errors.Is(err, ErrNotLoggedIn) {
+	if err := open(t).LoginErr; !errors.Is(err, ErrNotLoggedIn) {
 		t.Errorf("before login: %v", err)
 	}
 	if _, err := Login(t.Context(), w.cfg, "wrong"); !errors.Is(err, vault.ErrBadLogin) {
@@ -406,7 +482,7 @@ func TestLogin(t *testing.T) {
 	if w.vault.tokenOK.Load() {
 		t.Error("logout did not revoke the token")
 	}
-	if _, err := Open(); !errors.Is(err, ErrNotLoggedIn) {
+	if err := open(t).LoginErr; !errors.Is(err, ErrNotLoggedIn) {
 		t.Errorf("after logout: %v", err)
 	}
 }
@@ -416,7 +492,7 @@ func TestExpiredSession(t *testing.T) {
 	w.vault.ttl = 1
 	w.login(t)
 	time.Sleep(1100 * time.Millisecond)
-	if _, err := Open(); !errors.Is(err, ErrExpired) {
+	if err := open(t).LoginErr; !errors.Is(err, ErrExpired) {
 		t.Errorf("got %v", err)
 	}
 }

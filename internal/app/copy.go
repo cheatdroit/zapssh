@@ -71,19 +71,7 @@ func (l listCopy) save(envs map[string]json.RawMessage) {
 	if err != nil {
 		return
 	}
-	dir := filepath.Dir(l.path)
-	if os.MkdirAll(dir, 0o700) != nil {
-		return
-	}
-	tmp, err := os.CreateTemp(dir, ".servers-*") // created with mode 0600
-	if err != nil {
-		return
-	}
-	defer os.Remove(tmp.Name())
-	_, werr := tmp.Write(data)
-	if cerr := tmp.Close(); werr == nil && cerr == nil {
-		_ = os.Rename(tmp.Name(), l.path)
-	}
+	_ = config.WritePrivate(l.path, data)
 }
 
 func (l listCopy) remove() {

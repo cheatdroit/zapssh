@@ -28,11 +28,12 @@ jobs:
         with: { go-version-file: go.mod }
       - run: go build ./cmd/velosh
       - run: docker compose -f demo/compose.yaml up -d --build
-      - name: Log in, connect directly and through the bastion, and be refused
+      - name: Connect with a certificate, through the bastion and with a password, and be refused
         run: |
           timeout 60 sh -c 'until docker compose -f demo/compose.yaml logs setup | grep -q "demo is ready"; do sleep 1; done'
           echo demo | ./velosh login --address http://127.0.0.1:18200 -u asha
           test "$(./velosh connect web-01 -- hostname)" = web
           test "$(./velosh connect db-01 -- hostname)" = db
+          test "$(./velosh connect old-01 -- hostname)" = old
           if ./velosh connect production/web-01 -- hostname; then exit 1; fi
           ./velosh logout

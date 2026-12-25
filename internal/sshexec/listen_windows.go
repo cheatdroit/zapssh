@@ -3,35 +3,45 @@ package sshexec
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"net"
 	"os"
+	"time"
 
 	"github.com/Microsoft/go-winio"
-	"golang.org/x/crypto/ssh/agent"
 	"golang.org/x/sys/windows"
 )
 
 var forwardedSignals []os.Signal
 
+const (
+	defaultUserAgent = `\\.\pipe\openssh-ssh-agent`
+	// ssh turns %% into %, then cmd.exe expands the variable.
+	connectedCommand = `"%%` + envSelf + `%%" ` + connectedArg
+)
+
 // privateDir uses the user's temporary folder, which other users cannot read.
 func privateDir() (string, error) { return os.MkdirTemp("", "velosh-") }
 
-func serveAgent(a agent.Agent, _ string) (string, func(), error) {
+func listen(_, name string) (net.Listener, string, error) {
 	id := make([]byte, 16)
 	if _, err := rand.Read(id); err != nil {
-		return "", nil, err
+		return nil, "", err
 	}
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {
-		return "", nil, err
+		return nil, "", err
 	}
-	path := `\\.\pipe\velosh-` + hex.EncodeToString(id)
+	path := `\\.\pipe\velosh-` + name + "-" + hex.EncodeToString(id)
 	l, err := winio.ListenPipe(path, &winio.PipeConfig{
 		// Only the current user may open the pipe.
 		SecurityDescriptor: "D:P(A;;GA;;;" + user.User.Sid.String() + ")",
 	})
-	if err != nil {
-		return "", nil, err
-	}
-	go acceptLoop(l, a)
-	return path, func() { l.Close() }, nil
+	return l, path, err
+}
+
+func endProcess(p *os.Process) { _ = p.Kill() }
+
+func dial(path string) (net.Conn, error) {
+	timeout := 5 * time.Second
+	return winio.DialPipe(path, &timeout)
 }

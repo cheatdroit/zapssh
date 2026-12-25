@@ -6,7 +6,7 @@ Fast SSH for teams that keep access in HashiCorp Vault or OpenBao. Log in once, 
 - **With Vault or OpenBao:** log in once in the morning. Your team's servers appear, and connecting needs nothing more for 8 hours.
 - **Fast:** the list opens in about 30 ms, and going back to a server you just used takes about 20 ms on Linux.
 
-**Status: early development.** Everything here works on Linux. There are Windows builds, but nobody has tested them yet.
+**Status: early development.** All automatic tests pass on Linux and Windows. On Windows, nobody has used the interactive list by hand yet.
 
 ## Install
 

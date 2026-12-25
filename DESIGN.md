@@ -1,6 +1,6 @@
 # zapssh: v0.1 design
 
-Status: implemented on Linux, 2026-12-25; not yet run on Windows.
+Status: implemented, 2026-12-25; automatic tests pass on Linux and Windows.
 
 ## Summary
 
@@ -316,13 +316,11 @@ Every failure says what happened and what to do next.
 
 ## Build order
 
-Step 1 is written and passes on Linux. It is not done until the same tests pass on Windows.
+Steps 1 to 4 are written, and their tests pass on Linux and Windows.
 
-Steps 2 and 3 are written and pass on Linux, with the same condition for Windows.
+The form in step 4 uses the Bubbles text input directly instead of Huh, so that every key's meaning inside a field is ours to decide.
 
-Step 4 is written and passes on Linux. Its form uses the Bubbles text input directly instead of Huh, so that every key's meaning inside a field is ours to decide.
-
-Step 5 is prepared: installers, packages, the setup guide and the security policy. CI runs the installers on both systems and follows the setup guide command by command, on OpenBao and Vault. Still open: the first run on Windows, and the five-minute test with someone new. winget and Scoop come after the first release, because both need a published one.
+Step 5 is prepared: installers, packages, the setup guide and the security policy. CI runs the installers on both systems and follows the setup guide command by command, on OpenBao and Vault. Still open: using the TUI by hand on Windows, and the five-minute test with someone new. winget and Scoop come after the first release, because both need a published one.
 
 | Step | Result | Done when |
 |---|---|---|
@@ -356,7 +354,7 @@ Tests ran on Linux with OpenSSH 9.6 and OpenBao 2.7.4, first with a throwaway pr
 | Speed with 80 ms added to every Vault request | `list`: 171 ms from Vault, 6 ms from the local copy. `connect`: 450 ms before the copy, 281 ms with it. Through a bastion: 671 ms and 469 ms |
 | Loading a local copy of 1,000 servers | 5 ms |
 
-**Not tested yet:** running on Windows (the code compiles, and CI will run it), desktop keychains, and saving a password after `LocalCommand` on Windows. Windows is the largest risk, so it is part of step 1.
+**Not tested yet:** the TUI and typed passwords in a real Windows console, Windows Credential Manager through a person's login, and the Linux desktop keychain. The tests on Windows use its own OpenSSH 9.5 and cover certificates, bastions, passwords and private keys.
 
 ## Open questions
 

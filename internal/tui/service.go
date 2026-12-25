@@ -2,17 +2,12 @@ package tui
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"os"
-	"os/signal"
 	"time"
 
 	"github.com/cheatdroit/zapssh/internal/app"
 	"github.com/cheatdroit/zapssh/internal/config"
 	"github.com/cheatdroit/zapssh/internal/inventory"
 	"github.com/cheatdroit/zapssh/internal/sshexec"
-	"github.com/cheatdroit/zapssh/internal/tty"
 	"github.com/cheatdroit/zapssh/internal/vault"
 )
 
@@ -29,7 +24,7 @@ type status struct {
 type service interface {
 	copied() ([]inventory.Server, status)
 	refresh(ctx context.Context) (app.List, error)
-	connect(ctx context.Context, name string) (app.Outcome, error)
+	connect(ctx context.Context, name string, t sshexec.Terminal) (app.Outcome, error)
 	get(ctx context.Context, name string) (inventory.Server, error)
 	add(ctx context.Context, s inventory.Server, cred *vault.Credential) error
 	edit(ctx context.Context, env, name string, cred *vault.Credential, update func(*inventory.Server)) error
@@ -61,31 +56,12 @@ func (live) refresh(ctx context.Context) (app.List, error) {
 	return a.Servers(ctx, true)
 }
 
-// connect runs while the TUI has handed the terminal over.
-func (live) connect(ctx context.Context, name string) (app.Outcome, error) {
-	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
-	defer stop()
-	defer context.AfterFunc(ctx, tty.Cancel)()
-	fmt.Fprintf(os.Stdout, "Connecting to %s...\n", name)
+func (live) connect(ctx context.Context, name string, t sshexec.Terminal) (app.Outcome, error) {
 	a, err := app.Open()
-	var out app.Outcome
-	if err == nil {
-		out, err = a.Connect(ctx, name, sshexec.Options{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr})
+	if err != nil {
+		return app.Outcome{}, err
 	}
-	if errors.Is(err, context.Canceled) || out.Code == 130 && err == nil {
-		return app.Outcome{}, nil
-	}
-	if err != nil || out.Code == 255 {
-		// Going back at once would hide what ssh printed.
-		for _, n := range out.Notes {
-			fmt.Fprintln(os.Stderr, "zapssh:", n)
-		}
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "zapssh:", err)
-		}
-		_, _ = tty.Ask("\nPress Enter to go back to the list. ", false)
-	}
-	return out, err
+	return a.Connect(ctx, name, sshexec.Options{Terminal: t})
 }
 
 func (live) get(ctx context.Context, name string) (inventory.Server, error) {

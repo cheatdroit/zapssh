@@ -7,9 +7,13 @@ toolchain go1.27.5
 require (
 	charm.land/bubbles/v2 v2.2.2
 	charm.land/bubbletea/v2 v2.4.1
+	charm.land/cvt v1.1.0
 	charm.land/lipgloss/v2 v2.1.1
 	github.com/Microsoft/go-winio v0.6.4
+	github.com/charmbracelet/ultraviolet v0.0.0-20261216112014-4a8c41abade1
 	github.com/charmbracelet/x/ansi v0.12.2
+	github.com/charmbracelet/x/xpty v0.1.4
+	github.com/creack/pty v1.1.24
 	github.com/hashicorp/vault/api v1.23.0
 	github.com/spf13/cobra v1.10.2
 	github.com/zalando/go-keyring v0.2.9
@@ -25,7 +29,8 @@ require (
 	github.com/bits-and-blooms/bitset v1.30.1 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/charmbracelet/colorprofile v0.4.3 // indirect
-	github.com/charmbracelet/ultraviolet v0.0.0-20261204153200-39a299002c94 // indirect
+	github.com/charmbracelet/x/conpty v0.2.0 // indirect
+	github.com/charmbracelet/x/exp/ordered v0.1.0 // indirect
 	github.com/charmbracelet/x/term v0.2.2 // indirect
 	github.com/charmbracelet/x/termios v0.1.1 // indirect
 	github.com/charmbracelet/x/windows v0.2.2 // indirect

@@ -109,6 +109,9 @@ type Options struct {
 
 	Stdin          io.Reader
 	Stdout, Stderr io.Writer
+	// Terminal runs ssh somewhere other than in this program's own terminal.
+	// The three streams are not used then.
+	Terminal Terminal
 
 	// Password supplies a server's password, at most once per server, after
 	// ssh has verified the server's identity.
@@ -117,6 +120,14 @@ type Options struct {
 	Ask func(prompt string, hide bool) (string, error)
 	// Connected is called once a password login has succeeded.
 	Connected func()
+}
+
+// Terminal is a place to run ssh in and to put its questions to the user.
+type Terminal interface {
+	Start(*exec.Cmd) error
+	Wait(*exec.Cmd) error
+	Ask(prompt string, hide bool) (string, error)
+	CancelAsk()
 }
 
 // Result says how a connection ended.
@@ -231,7 +242,12 @@ func sshArgs(cfgPath string, o Options) []string {
 // runSSH starts ssh and waits for it. A message on stop ends it early.
 func runSSH(ctx context.Context, cmd *exec.Cmd, o Options, stop <-chan struct{}) (Result, error) {
 	var res Result
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = o.Stdin, o.Stdout, o.Stderr
+	start, wait := cmd.Start, cmd.Wait
+	if t := o.Terminal; t != nil {
+		start, wait = func() error { return t.Start(cmd) }, func() error { return t.Wait(cmd) }
+	} else {
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = o.Stdin, o.Stdout, o.Stderr
+	}
 
 	// Stay alive so cleanup runs. The terminal already sends Ctrl+C to ssh;
 	// the other signals are passed on.
@@ -241,7 +257,7 @@ func runSSH(ctx context.Context, cmd *exec.Cmd, o Options, stop <-chan struct{})
 	if err := ctx.Err(); err != nil {
 		return res, err
 	}
-	if err := cmd.Start(); err != nil {
+	if err := start(); err != nil {
 		return res, fmt.Errorf("start %s: %w", cmd.Path, err)
 	}
 	var interrupted, killed atomic.Bool
@@ -265,19 +281,22 @@ func runSSH(ctx context.Context, cmd *exec.Cmd, o Options, stop <-chan struct{})
 		}
 	}()
 
-	err := cmd.Wait()
+	err := wait()
 	close(ended)
 	<-stopped
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
 		err = nil
+		if endedByCtrlC(ee.ProcessState) {
+			interrupted.Store(true)
+		}
 		if res.Code = ee.ExitCode(); res.Code < 0 || killed.Load() {
 			// Ended by a signal or by us. Windows reports the latter as 1,
 			// which would look like a remote command's exit code.
 			res.Code = 255
 		}
 	}
-	if res.Code == 255 && !interrupted.Load() {
+	if res.Code == 255 && !interrupted.Load() && o.Terminal == nil {
 		// ssh gets the same Ctrl+C and may end before we hear of it.
 		select {
 		case s := <-signals:

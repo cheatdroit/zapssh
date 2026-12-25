@@ -44,7 +44,11 @@ func (a *App) Connect(ctx context.Context, name string, o sshexec.Options) (Outc
 	if r.bastion != nil {
 		o.Bastion = &sshexec.Hop{Server: *r.bastion, Key: logins[1].key}
 	}
-	p := &passwords{app: a, typed: map[string]string{}, retype: map[string]bool{}, vault: map[string]string{}}
+	ask, cancelAsk := a.ask, tty.Cancel
+	if o.Terminal != nil {
+		ask, cancelAsk = o.Terminal.Ask, o.Terminal.CancelAsk
+	}
+	p := &passwords{ask: ask, typed: map[string]string{}, retype: map[string]bool{}, vault: map[string]string{}}
 	for i, s := range []*inventory.Server{&r.target, r.bastion} {
 		if s != nil && s.Auth == inventory.AuthVaultPassword {
 			p.vault[s.FullName()] = logins[i].password
@@ -52,14 +56,14 @@ func (a *App) Connect(ctx context.Context, name string, o sshexec.Options) (Outc
 	}
 	o.SharePath = a.reusePath(r)
 	o.Password, o.Connected = p.get, p.save
-	o.Ask = a.ask
+	o.Ask = ask
 
 	for try := 1; ; try++ {
 		res, err := sshexec.Run(ctx, o)
 		p.mu.Lock()
 		waiting, failed := p.waiting, p.failed
 		p.mu.Unlock()
-		tty.Cancel() // ssh may have ended while a question was open
+		cancelAsk() // ssh may have ended while a question was open
 		if err != nil {
 			return Outcome{}, err
 		}
@@ -111,7 +115,7 @@ func (a *App) Connect(ctx context.Context, name string, o sshexec.Options) (Outc
 // passwords finds personal passwords and remembers typed ones until the login
 // is known to have worked.
 type passwords struct {
-	app   *App
+	ask   func(prompt string, hide bool) (string, error)
 	vault map[string]string
 
 	mu     sync.Mutex
@@ -146,7 +150,7 @@ func (p *passwords) get(s inventory.Server) (string, error) {
 	p.mu.Lock()
 	p.waiting = true
 	p.mu.Unlock()
-	pw, err := p.app.ask(prompt, true)
+	pw, err := p.ask(prompt, true)
 	p.mu.Lock()
 	p.waiting = false
 	p.mu.Unlock()

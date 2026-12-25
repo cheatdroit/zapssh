@@ -41,3 +41,9 @@ func listen(dir, name string) (net.Listener, string, error) {
 func endProcess(p *os.Process) { _ = p.Signal(syscall.SIGTERM) }
 
 func dial(path string) (net.Conn, error) { return net.Dial("unix", path) }
+
+// endedByCtrlC recognises Ctrl+C typed before ssh had the terminal to itself.
+func endedByCtrlC(s *os.ProcessState) bool {
+	w, ok := s.Sys().(syscall.WaitStatus)
+	return ok && w.Signaled() && w.Signal() == syscall.SIGINT
+}

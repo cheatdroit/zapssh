@@ -6,7 +6,7 @@ Fast SSH for teams that keep access in HashiCorp Vault or OpenBao. Log in once, 
 - **With Vault or OpenBao:** log in once in the morning. Your team's servers appear, and connecting needs nothing more for 8 hours.
 - **Fast:** the list opens in about 30 ms, and going back to a server you just used takes about 20 ms on Linux.
 
-**Status: early development.** All automatic tests pass on Linux and Windows. On Windows, nobody has used the interactive list by hand yet.
+**Status: early development.** All automatic tests pass on Linux and Windows. On Windows, nobody has used the window by hand yet.
 
 ## Install
 
@@ -36,7 +36,7 @@ gh attestation verify zapssh_linux_amd64.deb --repo cheatdroit/zapssh
 
 To uninstall, run `zapssh logout`, then delete `~/.local/bin/zapssh` on Linux or `%LocalAppData%\Programs\zapssh` on Windows. Your settings and personal servers are in `~/.config/zapssh` or `%AppData%\zapssh`.
 
-## The interactive list
+## The window: servers on the left, sessions on the right
 
 Run `zapssh` on its own:
 
@@ -44,15 +44,34 @@ Run `zapssh` on its own:
 zapssh
 ```
 
-Type to search, and press Enter to connect. When you leave the server, you are back in the list.
+![The server list beside two open sessions](docs/tui.png)
+
+Type to search, and press Enter or double-click to connect. Each session opens in its own tab, and the list stays beside it.
+
+In the list:
 
 | Key | Action |
 |---|---|
-| Enter | Connect |
-| Ctrl+N, Ctrl+E, Ctrl+D | Add, edit, remove |
+| Enter | Connect in a new tab |
+| Ctrl+N, Ctrl+E, Ctrl+D | Add, edit, remove a server |
 | Ctrl+L | Log in to Vault |
 | Ctrl+R | Refresh |
+| Ctrl+W | Close the current tab |
+| Ctrl+B | Hide the list while you type in a session |
 | Esc | Clear the search, then quit |
+
+In a session, every key goes to the server except these:
+
+| Key | Action |
+|---|---|
+| F12 | Go to the list, and back |
+| Alt+1 to Alt+9 | Go to that tab |
+| Shift+PgUp, Shift+PgDn, mouse wheel | Scroll |
+| Drag with the mouse | Copy the text |
+
+Copying needs a terminal that lets programs use the clipboard, such as Windows Terminal. In others, hold Shift while you drag to use the terminal's own copying. Paste as you normally do in your terminal.
+
+To use a session without the list around it, connect from the command line: `zapssh connect my-server`.
 
 On Linux, a server you connected to stays open in the background for 5 minutes after you leave it, so the next connection skips the login. `zapssh logout` ends this for shared servers. To turn it off, put `reuse_connections: false` in zapssh's `config.yaml`.
 

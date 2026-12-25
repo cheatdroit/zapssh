@@ -13,6 +13,7 @@ import (
 
 	"github.com/cheatdroit/zapssh/internal/app"
 	"github.com/cheatdroit/zapssh/internal/inventory"
+	"github.com/cheatdroit/zapssh/internal/sshexec"
 	"github.com/cheatdroit/zapssh/internal/vault"
 )
 
@@ -31,7 +32,9 @@ func (f *fake) copied() ([]inventory.Server, status) { return f.list, f.st }
 func (f *fake) refresh(context.Context) (app.List, error) {
 	return app.List{Servers: f.list}, f.err
 }
-func (f *fake) connect(context.Context, string) (app.Outcome, error) { return app.Outcome{}, nil }
+func (f *fake) connect(context.Context, string, sshexec.Terminal) (app.Outcome, error) {
+	return app.Outcome{}, nil
+}
 func (f *fake) get(_ context.Context, name string) (inventory.Server, error) {
 	for _, s := range f.list {
 		if s.FullName() == name {
@@ -86,7 +89,7 @@ func do(m *model, msg tea.Msg) {
 
 func press(m *model, keys ...string) {
 	special := map[string]rune{"enter": tea.KeyEnter, "tab": tea.KeyTab, "esc": tea.KeyEscape, "backspace": tea.KeyBackspace,
-		"up": tea.KeyUp, "down": tea.KeyDown, "left": tea.KeyLeft, "right": tea.KeyRight, "pgdown": tea.KeyPgDown}
+		"up": tea.KeyUp, "down": tea.KeyDown, "f12": tea.KeyF12, "left": tea.KeyLeft, "right": tea.KeyRight, "pgdown": tea.KeyPgDown}
 	for _, k := range keys {
 		if c, ok := special[k]; ok {
 			do(m, tea.KeyPressMsg{Code: c})
@@ -212,7 +215,7 @@ func TestRemoveNeedsYes(t *testing.T) {
 	f := sample()
 	m := newModel(t.Context(), f)
 	press(m, "uat", "ctrl+d")
-	if !strings.Contains(shot(m), "Remove uat/api-01 for everyone who uses it?") {
+	if m.confirm == nil || m.confirm.text != "Remove uat/api-01 for everyone who uses it?" || !strings.Contains(shot(m), "Remove uat/api-01 for") {
 		t.Errorf("%s", shot(m))
 	}
 	press(m, "enter")

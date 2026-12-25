@@ -45,3 +45,9 @@ func dial(path string) (net.Conn, error) {
 	timeout := 5 * time.Second
 	return winio.DialPipe(path, &timeout)
 }
+
+// endedByCtrlC recognises Ctrl+C typed before ssh had the terminal to itself.
+func endedByCtrlC(s *os.ProcessState) bool {
+	const statusControlCExit = 0xC000013A
+	return uint32(s.ExitCode()) == statusControlCExit
+}

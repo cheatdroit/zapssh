@@ -6,7 +6,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
+	"os"
+	"os/signal"
 	"strings"
 	"time"
 
@@ -15,12 +16,27 @@ import (
 
 	"github.com/cheatdroit/zapssh/internal/app"
 	"github.com/cheatdroit/zapssh/internal/inventory"
+	"github.com/cheatdroit/zapssh/internal/pane"
 )
 
 // Run shows the TUI until the user quits.
 func Run(ctx context.Context) error {
-	// Ctrl+C during a session must not end the TUI's own work.
-	_, err := tea.NewProgram(newModel(context.WithoutCancel(ctx), live{})).Run()
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	m := newModel(ctx, live{})
+	p := tea.NewProgram(m, tea.WithFPS(120))
+	closed := make(chan os.Signal, 1)
+	signal.Notify(closed, hangUp...)
+	defer signal.Stop(closed)
+	go func() {
+		select {
+		case <-closed:
+			p.Quit()
+		case <-ctx.Done():
+		}
+	}()
+	_, err := p.Run()
+	m.closeAll()
 	if errors.Is(err, tea.ErrInterrupted) {
 		return nil
 	}
@@ -33,7 +49,6 @@ const (
 	onList screen = iota
 	onForm
 	onLogin
-	onRemove
 )
 
 type model struct {
@@ -54,9 +69,25 @@ type model struct {
 	message string
 	bad     bool
 
+	tabs    []*tab
+	tab     int  // the one shown
+	inTab   bool // typing goes to the session, not to the list
+	hidden  bool // the list, while typing in a session
+	paint   chan struct{}
+	anchor  pane.Point // where marking text began
+	clicked time.Time  // on the selected server
+
+	confirm *confirm
+
 	form   *form
-	target inventory.Server // being edited or removed; empty when adding
+	target inventory.Server // being edited; empty when adding
 	busy   bool             // waiting for a save, login or removal
+}
+
+// confirm is a yes-or-no question. Only Y means yes.
+type confirm struct {
+	text, keys string
+	yes        func() tea.Cmd
 }
 
 func newModel(ctx context.Context, svc service) *model {
@@ -64,7 +95,7 @@ func newModel(ctx context.Context, svc service) *model {
 	in.Prompt = ""
 	in.SetVirtualCursor(false)
 	in.Focus()
-	m := &model{ctx: ctx, svc: svc, search: in, width: 80, height: 24}
+	m := &model{ctx: ctx, svc: svc, search: in, width: 80, height: 24, paint: make(chan struct{}, 1)}
 	m.reload()
 	if len(m.all) == 0 && !m.status.loggedIn {
 		m.message = "No servers yet. Ctrl+N adds one of your own; Ctrl+L logs in to your team's Vault."
@@ -75,11 +106,6 @@ func newModel(ctx context.Context, svc service) *model {
 type (
 	refreshed struct {
 		list app.List
-		err  error
-	}
-	connected struct {
-		name string
-		out  app.Outcome
 		err  error
 	}
 	loaded struct {
@@ -94,7 +120,7 @@ type (
 	tick struct{}
 )
 
-func (m *model) Init() tea.Cmd { return tea.Batch(m.refresh(), everyMinute()) }
+func (m *model) Init() tea.Cmd { return tea.Batch(m.refresh(), everyMinute(), m.waitForPaint) }
 
 func everyMinute() tea.Cmd {
 	return tea.Tick(time.Minute, func(time.Time) tea.Msg { return tick{} })
@@ -160,7 +186,15 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		m.fit()
 		return m, nil
+	case painted:
+		if t := m.current(); t != nil && !t.dragging {
+			t.sel = nil // the text under it may have moved
+		}
+		return m, m.repaintLater
+	case ended:
+		return m, m.finished(msg)
 	case tick:
 		_, m.status = m.svc.copied()
 		return m, everyMinute()
@@ -177,18 +211,6 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.fail(errors.Join(msg.list.Warnings...).Error())
 		}
 		return m, nil
-	case connected:
-		m.reload()
-		m.message = ""
-		switch {
-		case msg.err != nil:
-			m.fail(msg.err.Error())
-		case msg.out.Code == 255:
-			m.fail("The connection to " + msg.name + " failed or was lost.")
-		case len(msg.out.Notes) > 0:
-			m.say(strings.Join(msg.out.Notes, "; "))
-		}
-		return m, m.refresh()
 	case loaded:
 		m.busy = false
 		if msg.err != nil {
@@ -216,19 +238,41 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.loading = false
 		return m, m.refresh()
 	case tea.KeyPressMsg:
+		if m.screen == onList && m.confirm == nil && !m.busy && m.tabKey(msg.String()) {
+			return m, nil
+		}
+		if t := m.current(); m.inTab && t != nil {
+			return m, m.sessionKey(t, msg)
+		}
 		if msg.String() == "ctrl+c" {
-			return m, tea.Quit
+			if m.confirm != nil {
+				return m, tea.Quit
+			}
+			return m, m.quit()
 		}
 		if m.busy {
 			return m, nil
 		}
+		if m.confirm != nil {
+			return m, m.confirmKey(msg)
+		}
 		switch m.screen {
 		case onForm, onLogin:
 			return m, m.formKey(msg)
-		case onRemove:
-			return m, m.removeKey(msg)
 		}
 		return m, m.listKey(msg)
+	case tea.MouseMsg:
+		if m.screen != onList {
+			return m, nil
+		}
+		return m, m.mouse(msg)
+	case tea.PasteMsg:
+		if t := m.current(); m.inTab && t != nil {
+			if !t.ended {
+				t.pane.Paste(msg.Content)
+			}
+			return m, nil
+		}
 	}
 	// Pasted text and similar go to whatever is being typed in.
 	if m.busy {
@@ -253,28 +297,38 @@ func (m *model) typed(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
+func (m *model) move(by int) { m.at = max(0, min(m.at+by, len(m.shown)-1)) }
+
 func (m *model) listKey(k tea.KeyPressMsg) tea.Cmd {
 	page := max(1, m.listHeight()-1)
-	move := func(by int) { m.at = max(0, min(m.at+by, len(m.shown)-1)) }
 	switch k.String() {
 	case "up":
-		move(-1)
+		m.move(-1)
 	case "down":
-		move(1)
+		m.move(1)
 	case "pgup":
-		move(-page)
+		m.move(-page)
 	case "pgdown":
-		move(page)
+		m.move(page)
 	case "esc":
 		if m.search.Value() == "" {
-			return tea.Quit
+			return m.quit()
 		}
 		m.search.Reset()
 		m.filter()
 	case "enter":
 		if s, ok := m.selected(); ok {
-			c := &session{m: m, name: s.FullName()}
-			return tea.Exec(c, func(err error) tea.Msg { return connected{s.FullName(), c.out, err} })
+			return m.open(s.FullName())
+		}
+	case "ctrl+w":
+		m.askClose(m.tab)
+	case "ctrl+b":
+		m.hidden = !m.hidden
+		m.fit()
+		if m.hidden {
+			m.say("The list now hides while you type in a session. F12 shows it.")
+		} else {
+			m.say("The list stays beside your sessions.")
 		}
 	case "ctrl+n":
 		m.message = ""
@@ -292,7 +346,13 @@ func (m *model) listKey(k tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+d":
 		if s, ok := m.selected(); ok {
 			m.message = ""
-			m.target, m.screen = s, onRemove
+			m.confirm = &confirm{app.RemoveQuestion(s), "Y remove   N keep", func() tea.Cmd {
+				m.busy = true
+				m.say("Removing " + s.FullName() + "...")
+				return func() tea.Msg {
+					return saved{"", "Removed " + s.FullName() + ".", m.svc.remove(m.ctx, s)}
+				}
+			}}
 		}
 	case "ctrl+l":
 		m.message = ""
@@ -309,18 +369,14 @@ func (m *model) listKey(k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (m *model) removeKey(k tea.KeyPressMsg) tea.Cmd {
-	s := m.target
+func (m *model) confirmKey(k tea.KeyPressMsg) tea.Cmd {
 	switch k.String() {
 	case "y", "Y":
-		m.busy = true
-		m.screen = onList
-		m.say("Removing " + s.FullName() + "...")
-		return func() tea.Msg {
-			return saved{"", "Removed " + s.FullName() + ".", m.svc.remove(m.ctx, s)}
-		}
+		yes := m.confirm.yes
+		m.confirm = nil
+		return yes()
 	case "n", "N", "esc", "enter":
-		m.screen = onList
+		m.confirm = nil
 	}
 	return nil
 }
@@ -393,23 +449,6 @@ func (m *model) submitServer() tea.Cmd {
 	}
 }
 
-// session is the time the terminal belongs to ssh.
-type session struct {
-	m    *model
-	name string
-	out  app.Outcome
-}
-
-func (s *session) Run() (err error) {
-	s.out, err = s.m.svc.connect(s.m.ctx, s.name)
-	return err
-}
-
-// ssh needs the real terminal, so what Bubble Tea offers is not used.
-func (s *session) SetStdin(io.Reader)  {}
-func (s *session) SetStdout(io.Writer) {}
-func (s *session) SetStderr(io.Writer) {}
-
 func (s status) String() string {
 	switch {
 	case !s.used:
@@ -420,5 +459,5 @@ func (s status) String() string {
 		return s.user
 	}
 	d := max(0, time.Until(s.expires)).Round(time.Minute)
-	return fmt.Sprintf("%s · Vault · %dh %02dm left", s.user, int(d.Hours()), int(d.Minutes())%60)
+	return fmt.Sprintf("%s · %dh %02dm left", s.user, int(d.Hours()), int(d.Minutes())%60)
 }

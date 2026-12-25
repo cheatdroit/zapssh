@@ -55,25 +55,30 @@ zapssh forget <server>     delete a saved password
 ## TUI
 
 ```text
-┌ zapssh ────────────────────────── asha · Vault OK · 7h left ┐
-│ Search: web_                                                │
-│                                                             │
-│ production                                                  │
-│ > web-01        10.0.1.10      deploy    certificate        │
-│   web-02        10.0.1.11      deploy    certificate        │
-│ uat                                                         │
-│   web-01        10.0.2.10      ubuntu    password           │
-│                                                             │
-│ Enter connect   Ctrl+N add   Ctrl+E edit   Esc clear/quit   │
-└─────────────────────────────────────────────────────────────┘
+zapssh                  │ 1 web-01 ×  2 db-01 ×
+asha · 7h 58m left      │deploy@db:~$ uptime
+Search: web_            │ 17:06:51 up 12 days
+                        │deploy@db:~$ _
+production              │
+> ● web-01              │
+    web-02              │
+uat                     │
+    web-01              │
+                        │
+deploy@10.0.1.10        │
+F12 servers   Alt+1..9 tabs   Shift+PgUp scroll   Drag to copy
 ```
 
 Rules, taken from problems found in lazyssh:
 
 1. **Typing always wins.** In a text field, printable keys, Backspace and arrows only edit text. Search is focused at start, so typing filters straight away.
 2. **Ctrl+H, Ctrl+I, Ctrl+J and Ctrl+M are never shortcuts.** Terminals can send the same codes for Backspace, Tab and Enter.
-3. **The edit form is one page:** name, host, user, port, environment, login method and bastion. There are no tabs.
-4. **The TUI steps aside for SSH.** It releases the terminal, `ssh` runs normally, and the list returns afterwards with the search intact.
+3. **The edit form is one page:** name, host, user, port, environment, login method and bastion. The form has no tabs.
+4. **Sessions run beside the list, as in MobaXterm.** The real `ssh` runs in a terminal inside the window, one tab per session. Every key goes to the server except F12, Alt+1 to Alt+9, Shift+PgUp and Shift+PgDn.
+5. **Typing never moves to another server by itself.** When a session ends, typing goes to the list, not to the next tab.
+6. **An open session is never closed without a question.** A failed one stays on screen, with the reason, until it is closed.
+
+What a server prints only reaches the inner terminal. It cannot change the real one, such as its title or clipboard.
 
 There is no online/offline indicator. It would mean probing every server, which is slow and can look like a port scan.
 
@@ -273,6 +278,7 @@ internal/app/          everything the CLI and TUI share:
   personal.go            the user's own servers
 internal/inventory/    server entries and their validation
 internal/vault/        login, tokens, KV, signing
+internal/pane/         a terminal inside the TUI, for sessions and their questions
 internal/sshexec/      temporary config, agent, askpass, running ssh
 internal/keychain/     Windows, Linux desktop and kernel keyring storage
 internal/tty/          questions at the terminal
@@ -288,7 +294,7 @@ Rules that keep it reusable:
 
 There is no general provider framework yet. AWS support should shape that interface when it is actually built.
 
-**Libraries:** Go, Cobra, Bubble Tea v2, Lip Gloss v2, Bubbles v2, `hashicorp/vault/api` (MPL-2.0), `zalando/go-keyring`, `golang.org/x/crypto/ssh`, `golang.org/x/sys`.
+**Libraries:** Go, Cobra, Bubble Tea v2, Lip Gloss v2, Bubbles v2, CVT (the terminal in each tab), `hashicorp/vault/api` (MPL-2.0), `zalando/go-keyring`, `golang.org/x/crypto/ssh`, `golang.org/x/sys`.
 
 **License:** Apache-2.0.
 
@@ -327,7 +333,7 @@ Step 5 is prepared: installers, packages, the setup guide and the security polic
 | 1. Connect | Demo, Vault login, certificate `connect`, direct and through a bastion | Sessions open on Windows and Linux |
 | 2. Team | 8-hour token, shared list, local copy | A new user needs only the Vault address and their login |
 | 3. Passwords | Save once, Vault passwords and keys, existing SSH keys | All five methods pass, including the leak test |
-| 4. TUI | List, search, form, connect, connection reuse | Speed and Backspace tests pass; no feature is TUI-only |
+| 4. TUI | List, search, form, sessions in tabs, connection reuse | Speed and Backspace tests pass; no feature is TUI-only |
 | 5. Release | Installers, setup guide, security policy | The five-minute goal is met by someone new |
 
 After step 2, show it to 5–10 people who run Vault or OpenBao before building the rest.
@@ -350,7 +356,7 @@ Tests ran on Linux with OpenSSH 9.6 and OpenBao 2.7.4, first with a throwaway pr
 | Exit code and Vault user name in the server log | Both work |
 | Certificates through a bastion | Works with separate certificates; refused if either is missing |
 | Bastion options | Must be in the config file, because command-line options do not reach the bastion connection |
-| Speed, all on one machine | Plain `ssh` about 180 ms; reused connection 6 ms with `ssh` alone, 15–60 ms from Enter to a prompt in the TUI; the TUI's first screen 29 ms; a search key press among 1,000 servers under 1 ms; preparing a certificate, including Vault, 3 ms |
+| Speed, all on one machine | Plain `ssh` about 180 ms; reused connection 6 ms with `ssh` alone, 15–60 ms from Enter to a prompt in the TUI; the TUI's first screen 29 ms; a search key press among 1,000 servers under 1 ms; preparing a certificate, including Vault, 3 ms; a typed key appears in a tab after about 3 ms, against 2 ms with `ssh` alone (new `ssh` versions add up to 20 ms to both on purpose) |
 | Speed with 80 ms added to every Vault request | `list`: 171 ms from Vault, 6 ms from the local copy. `connect`: 450 ms before the copy, 281 ms with it. Through a bastion: 671 ms and 469 ms |
 | Loading a local copy of 1,000 servers | 5 ms |
 

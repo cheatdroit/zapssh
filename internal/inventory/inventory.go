@@ -73,6 +73,25 @@ var (
 // ValidName reports whether s can be an environment, server or role name.
 func ValidName(s string) bool { return nameRE.MatchString(s) }
 
+// CheckName explains what is wrong with a new server's name, if anything.
+func CheckName(env, name string) error {
+	const rule = "use letters, digits, dots, dashes and underscores, starting with a letter or digit"
+	if !ValidName(name) {
+		return fmt.Errorf("%q is not a valid server name; %s", name, rule)
+	}
+	if !ValidName(env) {
+		return fmt.Errorf("%q is not a valid environment name; %s", env, rule)
+	}
+	return nil
+}
+
+// SetAuth changes the login method and clears what belonged to the old one.
+func (s *Server) SetAuth(auth string) {
+	if s.Auth != auth {
+		s.Auth, s.Role, s.Principal, s.KeyFile = auth, "", "", ""
+	}
+}
+
 // Parse reads one environment's list. Unknown fields are refused.
 func Parse(env string, data []byte) (map[string]Server, error) {
 	if !ValidName(env) {

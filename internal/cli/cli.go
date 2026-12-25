@@ -2,7 +2,6 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -21,6 +20,7 @@ import (
 	"velosh/internal/config"
 	"velosh/internal/inventory"
 	"velosh/internal/sshexec"
+	"velosh/internal/tty"
 	"velosh/internal/tui"
 )
 
@@ -36,6 +36,7 @@ func (e exitCode) Error() string { return fmt.Sprintf("exit status %d", int(e)) 
 func Main(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	defer context.AfterFunc(ctx, tty.Cancel)() // Ctrl+C also ends a question
 	root := newRoot()
 	root.SetArgs(args)
 	err := root.ExecuteContext(ctx)
@@ -86,12 +87,12 @@ func loginCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			in := bufio.NewReader(cmd.InOrStdin())
+			in := newInput(cmd)
 			if address != "" {
 				cfg.Address = config.CleanAddress(address)
 			}
 			if cfg.Address == "" {
-				if cfg.Address, err = ask(in, "Vault address: "); err != nil {
+				if cfg.Address, err = in.line("Vault address: "); err != nil {
 					return err
 				}
 				cfg.Address = config.CleanAddress(cfg.Address)
@@ -106,7 +107,7 @@ func loginCmd() *cobra.Command {
 				if cfg.Username != "" {
 					prompt = fmt.Sprintf("Username [%s]: ", cfg.Username)
 				}
-				answer, err := ask(in, prompt)
+				answer, err := in.line(prompt)
 				if err != nil {
 					return err
 				}
@@ -114,7 +115,7 @@ func loginCmd() *cobra.Command {
 					cfg.Username = answer
 				}
 			}
-			password, err := askPassword(in, "Password: ")
+			password, err := in.secret("Password: ")
 			if err != nil {
 				return err
 			}
@@ -142,59 +143,6 @@ func loginCmd() *cobra.Command {
 	cmd.Flags().StringVar(&address, "address", "", "Vault address, such as https://vault.example.com:8200")
 	cmd.Flags().StringVarP(&username, "username", "u", "", "Vault username")
 	return cmd
-}
-
-func ask(in *bufio.Reader, prompt string) (string, error) {
-	fmt.Fprint(os.Stderr, prompt)
-	line, err := in.ReadString('\n')
-	if err != nil && (line == "" || !errors.Is(err, io.EOF)) {
-		return "", errors.New("no answer given")
-	}
-	return strings.TrimSpace(line), nil
-}
-
-// askPassword hides typing on a terminal and otherwise reads one line.
-func askPassword(in *bufio.Reader, prompt string) (string, error) {
-	fd := int(os.Stdin.Fd())
-	if !term.IsTerminal(fd) {
-		line, err := in.ReadString('\n')
-		if err != nil && !errors.Is(err, io.EOF) {
-			return "", err
-		}
-		return strings.TrimRight(line, "\r\n"), nil
-	}
-	// Ctrl+C while typing would otherwise leave the terminal hiding input.
-	old, err := term.GetState(fd)
-	if err != nil {
-		return "", err
-	}
-	interrupt := make(chan os.Signal, 1)
-	signal.Notify(interrupt, os.Interrupt)
-	defer signal.Stop(interrupt)
-	type answer struct {
-		b   []byte
-		err error
-	}
-	got := make(chan answer, 1)
-	fmt.Fprint(os.Stderr, prompt)
-	go func() {
-		b, err := term.ReadPassword(fd)
-		got <- answer{b, err}
-	}()
-	select {
-	case <-interrupt:
-		_ = term.Restore(fd, old)
-		fmt.Fprintln(os.Stderr)
-		return "", context.Canceled
-	case a := <-got:
-		fmt.Fprintln(os.Stderr)
-		return string(a.b), a.err
-	}
-}
-
-// secret asks for one secret, from the terminal or standard input.
-func secret(prompt string) (string, error) {
-	return askPassword(bufio.NewReader(os.Stdin), prompt)
 }
 
 func logoutCmd() *cobra.Command {

@@ -200,9 +200,7 @@ func (f *form) settle() {
 
 // server copies the form's values into an entry, leaving other fields alone.
 func (f *form) server(s *inventory.Server) {
-	if auth := f.get("login"); s.Auth != auth {
-		s.Auth, s.Role = auth, ""
-	}
+	s.SetAuth(f.get("login"))
 	s.Host, s.User, s.Bastion = f.get("host"), f.get("user"), f.get("bastion")
 	s.Port = 0
 	if p := f.get("port"); p != "" {
@@ -211,7 +209,6 @@ func (f *form) server(s *inventory.Server) {
 			s.Port = -1 // refused by the inventory's own check
 		}
 	}
-	s.Principal, s.KeyFile = "", ""
 	switch s.Auth {
 	case inventory.AuthCertificate:
 		s.Principal = f.get("principal")

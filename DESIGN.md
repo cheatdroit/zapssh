@@ -260,27 +260,31 @@ Only administrators get write access to the inventory. Whoever can edit it can p
 ## Code structure
 
 ```text
-cmd/velosh/             entry point; also acts as the askpass helper
-internal/app/         list, connect, edit: everything the CLI and TUI share
-internal/cli/         Cobra commands
-internal/tui/         Bubble Tea screens
-internal/inventory/   Vault and personal lists, validation
-internal/credential/  the five login methods
-internal/keychain/    Windows, Linux desktop and kernel keyring storage
-internal/vault/       login, tokens, KV, signing
-internal/sshexec/     temporary config, agent, askpass, running ssh
-demo/                 Docker Compose: OpenBao, a bastion and two SSH servers
+cmd/velosh/            entry point; also acts as the askpass helper
+internal/cli/          Cobra commands
+internal/tui/          Bubble Tea screens
+internal/app/          everything the CLI and TUI share:
+  app.go                 login, logout, session
+  list.go, copy.go       server list and its local copy
+  find.go                from a name to a server and its bastion
+  logins.go              what each login method needs from Vault
+  connect.go, reuse.go   running a session, reusing connections
+  edit.go, credential.go add, edit, remove; what gets stored in Vault
+  personal.go            the user's own servers
+internal/inventory/    server entries and their validation
+internal/vault/        login, tokens, KV, signing
+internal/sshexec/      temporary config, agent, askpass, running ssh
+internal/keychain/     Windows, Linux desktop and kernel keyring storage
+internal/tty/          questions at the terminal
+internal/config/       settings file
+demo/                  Docker Compose: OpenBao, a bastion and SSH servers
 ```
 
-The CLI and TUI call only `internal/app`. Each login method implements one small interface:
+Rules that keep it reusable:
 
-```go
-type Source interface {
-    // Credential returns what ssh needs for one connection.
-    // The caller must call Close, which discards it.
-    Credential(ctx context.Context, s inventory.Server) (Credential, error)
-}
-```
+- **Dependencies point one way:** `cli` and `tui` use `app`; `app` uses the packages below it; those never use `app`.
+- **A rule lives in one place.** The CLI and TUI only collect input and show results. If both need the same decision, it belongs in `app` or `inventory`.
+- **No abstraction before its second use.** The login methods are one `switch` in `logins.go`.
 
 There is no general provider framework yet. AWS support should shape that interface when it is actually built.
 

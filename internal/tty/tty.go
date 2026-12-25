@@ -3,7 +3,9 @@
 package tty
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"sync"
 )
 
@@ -11,7 +13,7 @@ var (
 	// ErrNoTerminal means nobody can be asked.
 	ErrNoTerminal = errors.New("no terminal to ask on")
 	// ErrCanceled means Cancel ended the question.
-	ErrCanceled = errors.New("the question was canceled")
+	ErrCanceled = fmt.Errorf("the question was not answered: %w", context.Canceled)
 )
 
 var (

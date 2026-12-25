@@ -7,6 +7,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
+
+	"velosh/internal/app"
 )
 
 // Only the terminal's own 16 colours are used, so it follows the user's theme.
@@ -134,11 +136,7 @@ func (m *model) listView() ([]string, *tea.Cursor) {
 		keys = "Enter connect  ^N add  ^E edit  ^D remove  ^L login  ^R refresh  Esc quit"
 	}
 	if m.screen == onRemove {
-		q := "Remove " + m.target.FullName()
-		if m.target.Env != "personal" {
-			q += " for everyone who uses it"
-		}
-		msg, keys, cursor = []string{badStyle.Render(q + "? y/N")}, "Y remove   N keep", nil
+		msg, keys, cursor = []string{badStyle.Render(app.RemoveQuestion(m.target) + " y/N")}, "Y remove   N keep", nil
 	}
 	lines = append(append(lines, ""), msg...)
 	return append(lines, dimStyle.Render(keys)), cursor

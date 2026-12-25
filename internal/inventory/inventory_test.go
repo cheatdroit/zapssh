@@ -77,3 +77,15 @@ func TestPersonal(t *testing.T) {
 		}
 	}
 }
+
+func TestSetAuth(t *testing.T) {
+	s := Server{Auth: AuthCertificate, Principal: "p", Role: "r", Host: "h"}
+	s.SetAuth(AuthCertificate)
+	if s.Principal != "p" || s.Role != "r" {
+		t.Errorf("cleared without a change: %+v", s)
+	}
+	s.SetAuth(AuthVaultPassword)
+	if s != (Server{Auth: AuthVaultPassword, Host: "h"}) {
+		t.Errorf("left something behind: %+v", s)
+	}
+}

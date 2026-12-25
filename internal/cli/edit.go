@@ -3,14 +3,12 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"velosh/internal/app"
 	"velosh/internal/inventory"
-	"velosh/internal/tty"
 	"velosh/internal/vault"
 )
 
@@ -53,8 +51,8 @@ func addCmd() *cobra.Command {
 				}
 				s.Env, s.Name = e, n
 			}
-			if !inventory.ValidName(s.Name) || !inventory.ValidName(s.Env) {
-				return fmt.Errorf("%q is not a valid server name; use letters, digits, dots, dashes and underscores", args[0])
+			if err := inventory.CheckName(s.Env, s.Name); err != nil {
+				return err
 			}
 			a, err := app.Open()
 			if err != nil {
@@ -70,10 +68,9 @@ func addCmd() *cobra.Command {
 				if *q.value != "" {
 					continue
 				}
-				if *q.value, err = tty.Ask(q.label+": ", false); err != nil {
-					return needFlag(err, q.flag)
+				if *q.value, err = askOrFlag(q.label+": ", q.flag); err != nil {
+					return err
 				}
-				*q.value = strings.TrimSpace(*q.value)
 			}
 			if s.Auth == "" {
 				s.Auth = inventory.Logins(s.Env)[0]
@@ -85,14 +82,14 @@ func addCmd() *cobra.Command {
 				}
 			}
 			if s.Auth == inventory.AuthCertificate && s.Principal == "" {
-				if s.Principal, err = tty.Ask("Certificate principal the server accepts: ", false); err != nil {
-					return needFlag(err, "--principal")
+				if s.Principal, err = askOrFlag("Certificate principal the server accepts: ", "--principal"); err != nil {
+					return err
 				}
 			}
 			if s.KeyFile, err = app.KeyFilePath(s.KeyFile); err != nil {
 				return err
 			}
-			cred, err := credential(s, f.importKey, true)
+			cred, err := f.credential(cmd, s, true)
 			if err != nil {
 				return err
 			}
@@ -108,37 +105,48 @@ func addCmd() *cobra.Command {
 	return cmd
 }
 
-func needFlag(err error, flag string) error {
-	if errors.Is(err, tty.ErrNoTerminal) {
-		return fmt.Errorf("%s is needed", flag)
-	}
-	return err
-}
-
-// credential collects the secret that a login method keeps in Vault. It
-// returns nil if there is nothing to store.
-func credential(s inventory.Server, importKey string, required bool) (*vault.Credential, error) {
-	if importKey != "" && s.Auth != inventory.AuthVaultKey {
+// credential asks for the secret that s's login method keeps in Vault.
+func (f *serverFlags) credential(cmd *cobra.Command, s inventory.Server, required bool) (*vault.Credential, error) {
+	if f.importKey != "" && s.Auth != inventory.AuthVaultKey {
 		return nil, fmt.Errorf("--import-key is only for --login %s", inventory.AuthVaultKey)
 	}
-	switch {
-	case s.Auth == inventory.AuthVaultPassword && required:
-		pw, err := secret(fmt.Sprintf("Password for %s@%s, to store in Vault: ", s.User, s.Host))
-		if err != nil {
-			return nil, err
-		}
-		if pw == "" {
-			return nil, errors.New("no password entered")
-		}
-		return &vault.Credential{Password: pw}, nil
-	case s.Auth == inventory.AuthVaultKey && importKey != "":
-		return app.KeyCredential(importKey, func() (string, error) {
-			return secret("Passphrase for " + importKey + ": ")
-		})
-	case s.Auth == inventory.AuthVaultKey && required:
-		return nil, errors.New("--import-key is needed for this login method")
+	in := newInput(cmd)
+	cred, err := app.NewCredential(s, app.CredentialInput{
+		Password: func() (string, error) {
+			return in.secret(fmt.Sprintf("Password for %s@%s, to store in Vault: ", s.User, s.Host))
+		},
+		KeyFile:    f.importKey,
+		Passphrase: func() (string, error) { return in.secret("Passphrase for " + f.importKey + ": ") },
+	}, required)
+	if errors.Is(err, app.ErrNeedKeyFile) {
+		return nil, fmt.Errorf("%w: --import-key", err)
 	}
-	return nil, nil
+	return cred, err
+}
+
+// setters copy one flag each into an entry, in the order they must be applied.
+var setters = []struct {
+	flag string
+	set  func(to *inventory.Server, from inventory.Server)
+}{
+	{"host", func(to *inventory.Server, from inventory.Server) { to.Host = from.Host }},
+	{"user", func(to *inventory.Server, from inventory.Server) { to.User = from.User }},
+	{"port", func(to *inventory.Server, from inventory.Server) { to.Port = from.Port }},
+	{"login", func(to *inventory.Server, from inventory.Server) { to.SetAuth(from.Auth) }},
+	{"bastion", func(to *inventory.Server, from inventory.Server) { to.Bastion = from.Bastion }},
+	{"key-file", func(to *inventory.Server, from inventory.Server) { to.KeyFile = from.KeyFile }},
+	{"host-key", func(to *inventory.Server, from inventory.Server) { to.HostKey = from.HostKey }},
+	{"principal", func(to *inventory.Server, from inventory.Server) { to.Principal = from.Principal }},
+	{"role", func(to *inventory.Server, from inventory.Server) { to.Role = from.Role }},
+}
+
+// apply changes only what was given on the command line.
+func (f *serverFlags) apply(cmd *cobra.Command, s *inventory.Server) {
+	for _, x := range setters {
+		if cmd.Flags().Changed(x.flag) {
+			x.set(s, f.s)
+		}
+	}
 }
 
 func editCmd() *cobra.Command {
@@ -151,45 +159,14 @@ func editCmd() *cobra.Command {
 			"  velosh edit uat/old-db --new-password",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			changed := cmd.Flags().Changed
-			fields := []struct {
-				flag  string
-				apply func(s *inventory.Server)
-			}{
-				{"host", func(s *inventory.Server) { s.Host = f.s.Host }},
-				{"user", func(s *inventory.Server) { s.User = f.s.User }},
-				{"port", func(s *inventory.Server) { s.Port = f.s.Port }},
-				{"login", func(s *inventory.Server) {
-					if s.Auth != f.s.Auth { // these belong to the old method
-						s.Role, s.Principal, s.KeyFile = "", "", ""
-					}
-					s.Auth = f.s.Auth
-				}},
-				{"bastion", func(s *inventory.Server) { s.Bastion = f.s.Bastion }},
-				{"key-file", func(s *inventory.Server) { s.KeyFile = f.s.KeyFile }},
-				{"host-key", func(s *inventory.Server) { s.HostKey = f.s.HostKey }},
-				{"principal", func(s *inventory.Server) { s.Principal = f.s.Principal }},
-				{"role", func(s *inventory.Server) { s.Role = f.s.Role }},
-			}
-			if !newPassword && f.importKey == "" && !slices.ContainsFunc(fields, func(x struct {
-				flag  string
-				apply func(s *inventory.Server)
-			}) bool {
-				return changed(x.flag)
-			}) {
+			if cmd.Flags().NFlag() == 0 {
 				return errors.New("say what to change, for example --host 10.0.0.5; see: velosh edit --help")
 			}
 			var err error
 			if f.s.KeyFile, err = app.KeyFilePath(f.s.KeyFile); err != nil {
 				return err
 			}
-			update := func(s *inventory.Server) {
-				for _, x := range fields {
-					if changed(x.flag) {
-						x.apply(s)
-					}
-				}
-			}
+			update := func(s *inventory.Server) { f.apply(cmd, s) }
 			a, err := app.Open()
 			if err != nil {
 				return err
@@ -203,7 +180,7 @@ func editCmd() *cobra.Command {
 			if newPassword && after.Auth != inventory.AuthVaultPassword {
 				return fmt.Errorf("--new-password is for passwords stored in Vault; for a saved personal password use: velosh forget %s", before.FullName())
 			}
-			cred, err := credential(after, f.importKey, newPassword || after.Auth != before.Auth)
+			cred, err := f.credential(cmd, after, newPassword || after.Auth != before.Auth)
 			if err != nil {
 				return err
 			}
@@ -235,15 +212,11 @@ func removeCmd() *cobra.Command {
 				return err
 			}
 			if !yes {
-				q := "Remove " + s.FullName() + "?"
-				if s.Env != inventory.Personal {
-					q = "Remove " + s.FullName() + " for everyone who uses it?"
-				}
-				answer, err := tty.Ask(q+" [y/N] ", false)
+				answer, err := askOrFlag(app.RemoveQuestion(s)+" [y/N] ", "--yes")
 				if err != nil {
-					return needFlag(err, "--yes")
+					return err
 				}
-				if a := strings.ToLower(strings.TrimSpace(answer)); a != "y" && a != "yes" {
+				if a := strings.ToLower(answer); a != "y" && a != "yes" {
 					fmt.Fprintln(cmd.OutOrStdout(), "Nothing was removed.")
 					return nil
 				}

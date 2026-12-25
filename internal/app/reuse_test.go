@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"velosh/internal/inventory"
+	"velosh/internal/vault"
 )
 
 func withReuse(t *testing.T) *world {
@@ -101,6 +102,22 @@ func TestReusePersonal(t *testing.T) {
 	}
 	if _, _, _, err := run(t, open(t), "nas", "hi"); err == nil {
 		t.Error("forget left a connection that needs no password")
+	}
+}
+
+func TestNewStoredPasswordEndsReuse(t *testing.T) {
+	w := withReuse(t)
+	w.web.password.Store("right")
+	a := w.login(t)
+	s := w.personal("old", w.web, "")
+	s.Env, s.Auth = "uat", inventory.AuthVaultPassword
+	add(t, a, s, &vault.Credential{Password: "right"})
+	wantOK(t, a, "old")
+	if err := a.Edit(t.Context(), "uat", "old", &vault.Credential{Password: "wrong"}, func(*inventory.Server) {}); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, _, err := run(t, a, "old", "hi"); err != nil || code != 255 {
+		t.Errorf("the old connection was used: code %d, %v", code, err)
 	}
 }
 

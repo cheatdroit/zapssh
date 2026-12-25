@@ -65,6 +65,7 @@ func (live) refresh(ctx context.Context) (app.List, error) {
 func (live) connect(ctx context.Context, name string) (app.Outcome, error) {
 	ctx, stop := signal.NotifyContext(ctx, os.Interrupt)
 	defer stop()
+	defer context.AfterFunc(ctx, tty.Cancel)()
 	fmt.Fprintf(os.Stdout, "Connecting to %s...\n", name)
 	a, err := app.Open()
 	var out app.Outcome

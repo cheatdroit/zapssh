@@ -194,7 +194,7 @@ func TestFormErrorsKeepInput(t *testing.T) {
 	f := sample()
 	m := newModel(t.Context(), f)
 	press(m, "ctrl+n", "bad name", "ctrl+s")
-	if len(f.added) != 0 || !strings.Contains(shot(m), "the name may use letters") || m.form.get("name") != "bad name" {
+	if len(f.added) != 0 || !strings.Contains(shot(m), "not a valid server name") || m.form.get("name") != "bad name" {
 		t.Errorf("%s", shot(m))
 	}
 	f.err = errors.New("someone else changed it")

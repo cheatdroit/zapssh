@@ -15,7 +15,6 @@ import (
 
 	"velosh/internal/app"
 	"velosh/internal/inventory"
-	"velosh/internal/vault"
 )
 
 // Run shows the TUI until the user quits.
@@ -364,11 +363,8 @@ func (m *model) submitServer() tea.Cmd {
 	f.server(&s)
 	password, importKey, phrase := f.get("password"), f.get("import"), f.get("passphrase")
 	return func() tea.Msg {
-		if !inventory.ValidName(s.Name) {
-			return saved{err: errors.New("the name may use letters, digits, dots, dashes and underscores, and must start with a letter or digit")}
-		}
-		if !inventory.ValidName(s.Env) {
-			return saved{err: errors.New("the environment name may use letters, digits, dots, dashes and underscores")}
+		if err := inventory.CheckName(s.Env, s.Name); err != nil {
+			return saved{err: err}
 		}
 		if s.Host == "" || s.User == "" {
 			return saved{err: errors.New("host and user are needed")}
@@ -377,7 +373,11 @@ func (m *model) submitServer() tea.Cmd {
 		if s.KeyFile, err = app.KeyFilePath(s.KeyFile); err != nil {
 			return saved{err: err}
 		}
-		cred, err := credential(s, password, importKey, phrase, !editing || s.Auth != oldAuth)
+		cred, err := app.NewCredential(s, app.CredentialInput{
+			Password:   func() (string, error) { return password, nil },
+			KeyFile:    importKey,
+			Passphrase: func() (string, error) { return phrase, nil },
+		}, !editing || s.Auth != oldAuth || s.Auth == inventory.AuthVaultPassword && password != "")
 		if err != nil {
 			return saved{err: err}
 		}
@@ -391,28 +391,6 @@ func (m *model) submitServer() tea.Cmd {
 		})
 		return saved{s.FullName(), "Changed " + s.FullName() + ".", err}
 	}
-}
-
-// credential builds what a login method stores in Vault; nil means nothing
-// changes there.
-func credential(s inventory.Server, password, importKey, phrase string, needed bool) (*vault.Credential, error) {
-	switch s.Auth {
-	case inventory.AuthVaultPassword:
-		if password != "" {
-			return &vault.Credential{Password: password}, nil
-		}
-		if needed {
-			return nil, errors.New("enter the server's password")
-		}
-	case inventory.AuthVaultKey:
-		if importKey != "" {
-			return app.KeyCredential(importKey, func() (string, error) { return phrase, nil })
-		}
-		if needed {
-			return nil, errors.New("enter the path of the private key file")
-		}
-	}
-	return nil, nil
 }
 
 // session is the time the terminal belongs to ssh.

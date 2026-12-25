@@ -1,0 +1,348 @@
+# velosh: v0.1 design
+
+Status: draft for review, 2026-12-25. `velosh` is a working name.
+
+## Summary
+
+`velosh` is a single-binary terminal SSH client for teams that keep access in HashiCorp Vault or OpenBao. A new teammate installs it, enters the Vault address, logs in once, and sees the servers they are allowed to use. Connecting takes no password, no shared key and no separate `vault` CLI.
+
+It also works for one person without Vault: type a server's password once, and it is saved in the operating system's keychain.
+
+It must feel instant. [Speed](#speed) sets the limits.
+
+**v0.1 is done when** someone new can clone the repository, start the demo, log in, and connect to a certificate server and a password server, directly and through a bastion, within five minutes.
+
+## Who it is for
+
+1. **A small operations team already running Vault or OpenBao.** This is the main user. Where a choice favours one group, it favours them.
+2. **One person with a handful of servers and no Vault.** They try the tool alone and later bring it to a team.
+
+The closest existing tool is [purple](https://github.com/erickochen/purple), which signs Vault certificates but needs the `vault` CLI installed and logged in separately. The difference here is built-in login, a server list shared through Vault, OpenBao support and Windows support. Several SSH tools are already called "hop", so names built on that word are best avoided.
+
+## Scope
+
+| In v0.1 | Not in v0.1 |
+|---|---|
+| Vault/OpenBao login with username and password | OIDC login (first item for v0.2), LDAP, AppRole |
+| One login lasting up to 8 hours | AWS, CyberArk and other providers |
+| Short-lived SSH certificates | Automatic credential rotation |
+| Passwords and private keys stored in Vault KV v2 | SFTP, tunnels, bulk commands |
+| Bastions (jump hosts) | Session recording, access proxy |
+| Shared server list in Vault, personal list on disk | SQLite, plugins, connection history |
+| Save a password once without Vault; existing SSH keys | macOS |
+| CLI and TUI: list, search, connect, add, edit, remove | |
+| Windows and Linux | |
+
+## Commands
+
+```text
+velosh                     open the TUI
+velosh login               log in to Vault (asks for the address the first time)
+velosh logout              revoke the token, close reused connections
+velosh status              Vault address, user, time left, ssh version
+velosh list [text]         list or search servers; --json for scripts
+velosh connect <server> [-- command]
+velosh add | edit | remove <server>
+velosh forget <server>     delete a saved password
+```
+
+- A server's full name is `environment/name`, such as `production/web-01`. The short name works when it is unambiguous; otherwise the command lists the matches and stops.
+- `add` writes to the personal list unless `--env production` is given.
+- Passwords and keys are typed at a prompt or read from standard input. No flag accepts a secret, so none reaches shell history.
+- `connect` returns the remote command's exit code.
+
+## TUI
+
+```text
+┌ velosh ────────────────────────── asha · Vault OK · 7h left ┐
+│ Search: web_                                                │
+│                                                             │
+│ production                                                  │
+│ > web-01        10.0.1.10      deploy    certificate        │
+│   web-02        10.0.1.11      deploy    certificate        │
+│ uat                                                         │
+│   web-01        10.0.2.10      ubuntu    password           │
+│                                                             │
+│ Enter connect   Ctrl+N add   Ctrl+E edit   Esc clear/quit   │
+└─────────────────────────────────────────────────────────────┘
+```
+
+Rules, taken from problems found in lazyssh:
+
+1. **Typing always wins.** In a text field, printable keys, Backspace and arrows only edit text. Search is focused at start, so typing filters straight away.
+2. **Ctrl+H, Ctrl+I, Ctrl+J and Ctrl+M are never shortcuts.** Terminals can send the same codes for Backspace, Tab and Enter.
+3. **The edit form is one page:** name, host, user, port, environment, login method and bastion. There are no tabs.
+4. **The TUI steps aside for SSH.** It releases the terminal, `ssh` runs normally, and the list returns afterwards with the search intact.
+
+There is no online/offline indicator. It would mean probing every server, which is slow and can look like a port scan.
+
+## Logging in
+
+There are two ways to use the tool, and one installation can use both.
+
+**Without a secrets manager: type the password once.**
+
+1. The first connection asks for the password.
+2. If the login succeeds, the password is saved in Windows Credential Manager or the Linux desktop keychain (Secret Service).
+3. Later connections do not ask. If the server rejects the saved password, the tool asks again and replaces it.
+
+A mistyped password is never saved, because saving waits for OpenSSH to report a successful login.
+
+**With Vault or OpenBao: log in once per workday.**
+
+1. `velosh login` asks for the Vault username and password.
+2. For the next 8 hours, connecting to any permitted server asks for nothing.
+3. After 8 hours the user logs in to Vault again.
+
+Server passwords from Vault are fetched for each connection and never saved, and the tool does not offer to save them. A password changed in Vault, or access removed there, applies to the next new connection.
+
+Vault sets the real limit through `token_ttl=8h` and `token_max_ttl=8h`. The tool also discards its token after 8 hours if Vault allows longer. If Vault allows less, Vault wins.
+
+**Linux without a desktop keychain**, such as WSL or a server, uses the Linux kernel keyring. It is held in memory only and expires after 8 hours or a reboot. There, personal passwords are asked for once per 8 hours instead of once. The tool never falls back to a plaintext file.
+
+## How connecting works
+
+The user's installed OpenSSH runs every session. The tool prepares credentials and starts `ssh`; it does not implement a terminal or the SSH protocol. OpenSSH 8.4 or newer is required.
+
+For each connection the tool writes a temporary SSH config containing no secrets and runs `ssh -F <that file>`. This stops personal settings such as `IdentityAgent none` from breaking a connection. The personal SSH config is therefore ignored, except by the `agent` method.
+
+| Method | Where the credential comes from | How it reaches `ssh` |
+|---|---|---|
+| `certificate` | New key pair per connection, signed by Vault | Agent inside `velosh`, in memory |
+| `vault-key` | Private key in Vault KV | Same in-memory agent |
+| `vault-password` | Password in Vault KV | One-time `SSH_ASKPASS` helper |
+| `password` | Typed once, then the OS keychain | Same helper |
+| `agent` | User's own keys or agent | Plain `ssh`, unchanged |
+
+**Certificates.** `velosh` creates an Ed25519 key pair in memory, asks Vault to sign the public half, and offers both to `ssh` through a private agent socket (a named pipe on Windows). The private key is never written to disk. Certificates last two minutes, which only has to cover the login; an open session continues after expiry. Agent forwarding is off.
+
+**Passwords.** `ssh` calls `velosh` back as its askpass helper, which fetches the password over a private, single-use socket. The password never appears in arguments, environment variables or files.
+
+OpenSSH also sends its "is this host key correct?" question to that same helper. Password connections must therefore always use `StrictHostKeyChecking=yes`, and the helper answers only the expected password prompt. If the host is unknown, `velosh` first runs an `ssh` that offers no credentials, so OpenSSH asks the user directly, and only then makes the real connection.
+
+**Bastions.** A server entry can name a bastion, which is itself an entry in the same environment. OpenSSH's `ProxyJump` makes the connection, so the bastion never sees the target's credentials. Each hop has its own credential and its own strict host key check. For certificates, the tool requests two in parallel: the bastion's allows forwarding but no terminal, and the target's allows a terminal but no forwarding. v0.1 supports one bastion per server.
+
+The generated config gives each host a plain internal name (`h0`, `h1`) because `ProxyJump` rejects `/`. It sets `HostKeyAlias` to the full server name, so each password prompt names exactly which server is asking and the helper can never send one server's password to another.
+
+**Host keys.** A server entry can carry its host key, in which case it is enforced and nobody is asked. Otherwise the user's `known_hosts` applies. A changed key always stops the connection, and there is no option to skip this.
+
+## Speed
+
+| Action | Limit |
+|---|---|
+| TUI opens and accepts typing | 50 ms |
+| Search result after a keypress, 1,000 servers | 16 ms |
+| Time added on top of plain `ssh`, excluding the network trip to Vault | 20 ms |
+| Reconnecting to a server just used (Linux) | 50 ms |
+
+CI measures these and fails when a limit is exceeded. They hold because:
+
+1. **The list opens from a local copy** and refreshes from Vault in the background. The copy has names, addresses and users, but no secrets.
+2. **Vault requests run in parallel:** fresh server entry, credential and bastion credential. `ssh` starts only if the fresh entry matches the copy; otherwise the fresh one is used.
+3. **Connections are reused on Linux.** After the first connection, others to the same server share it for up to 5 minutes after the last session closes. `logout` and the 8-hour limit close them. Until then, access removed in Vault does not affect a reused connection. A setting turns reuse off.
+4. **No daemon, plugins or network checks at startup.**
+
+Windows OpenSSH does not support connection reuse, so every Windows connection is a full login. A new connection is mostly OpenSSH and the network, which the tool cannot shorten.
+
+## Data
+
+### In Vault
+
+```text
+secret/velosh/inventory/<environment>              server list, one entry per environment
+secret/velosh/credentials/<environment>/<server>   password or private key
+ssh/sign/<environment>                                  certificate signing
+```
+
+Mounts and the prefix are configurable. An inventory entry:
+
+```json
+{
+  "version": 1,
+  "servers": {
+    "web-01": {
+      "host": "10.0.1.10", "port": 22, "user": "deploy",
+      "auth": "certificate", "principal": "production-deploy",
+      "role": "production",
+      "bastion": "gateway",
+      "host_key": "ssh-ed25519 AAAA..."
+    }
+  }
+}
+```
+
+- **One entry per environment, each with its own policy.** Vault does not filter lists by what a user may read. A UAT-only user can see that `production` exists, but reading it is refused, and `velosh` hides it.
+- **`role` is the Vault SSH role that signs the certificate.** It defaults to the environment name; a bastion entry names its own, such as `production-bastion`.
+- **Writes use KV v2 check-and-set.** If two people edit at once, the second is told to reload instead of overwriting the first.
+- **The format has a closed set of fields.** Unknown fields are refused, and arbitrary SSH options are not supported, because an option such as `ProxyCommand` would run code on every teammate's computer.
+- **Hosts and users are validated.** Values starting with `-` or containing whitespace or control characters are refused.
+
+### On the computer
+
+| Item | Location |
+|---|---|
+| Vault address, mounts, login method | Config file, mode 0600 |
+| Personal server list | YAML beside it, no secrets |
+| Vault token | OS keychain |
+| Personal passwords | OS keychain |
+| Copy of the shared server list, no secrets | Cache folder, mode 0600; deleted by `logout` |
+| Vault credentials, certificates | Never stored |
+
+`VAULT_ADDR`, `VAULT_NAMESPACE` and `VAULT_TOKEN` are honoured, which also covers scripts.
+
+## Access control
+
+Vault decides access. `velosh` contains no permission rules of its own, because a user could bypass them with a modified copy.
+
+One Vault SSH role per environment does **not** separate environments by itself. A certificate works on every server that trusts the CA and accepts its principal, so principals must differ per environment.
+
+Vault role:
+
+```bash
+vault write ssh/roles/production - <<'JSON'
+{"key_type": "ca", "allow_user_certificates": true,
+ "allowed_users": "production-deploy",
+ "allowed_extensions": "permit-pty",
+ "default_extensions": {"permit-pty": ""},
+ "ttl": "2m", "max_ttl": "5m"}
+JSON
+```
+
+Bastions use a second role, `production-bastion`, with principal `production-bastion` and `permit-port-forwarding` instead of `permit-pty`.
+
+Policy for production users:
+
+```hcl
+path "secret/metadata/velosh/inventory/"              { capabilities = ["list"] }
+path "secret/data/velosh/inventory/production"        { capabilities = ["read"] }
+path "secret/data/velosh/credentials/production/*"    { capabilities = ["read"] }
+path "ssh/sign/production"                                 { capabilities = ["update"] }
+path "ssh/sign/production-bastion"                         { capabilities = ["update"] }
+```
+
+User with an 8-hour login:
+
+```bash
+vault write auth/userpass/users/asha password=- token_policies=production token_ttl=8h token_max_ttl=8h
+```
+
+On each production server, `sshd_config`:
+
+```text
+TrustedUserCAKeys /etc/ssh/vault-ca.pub
+AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
+```
+
+and `/etc/ssh/auth_principals/deploy` contains `production-deploy`.
+
+Only administrators get write access to the inventory. Whoever can edit it can point a server name at a different machine.
+
+## Security
+
+| Threat | Response |
+|---|---|
+| Stolen laptop | No server credentials from Vault on disk. The token expires within 8 hours and can be revoked. Personal passwords are as safe as the OS account. |
+| Secrets in process list, history or logs | Never placed in arguments, environment or files. Tests check for this. |
+| Fake server collecting passwords | Strict host keys; helper answers one expected prompt, once. |
+| Malicious shared server list | Closed format, strict validation, no SSH options, admin-only writes. |
+| UAT user reaching production | Separate policies and principals. |
+
+**What it does not protect against:**
+
+- Someone allowed to use a stored password or key can also extract it. Certificates avoid sharing one, so they are the recommended method.
+- Malware running as the user can use their token while it is valid.
+- Certificate expiry does not end an open session.
+- Vault records that a certificate was issued, not that a connection happened. The server's SSH log records the certificate ID, which includes the Vault login name, so the two can be matched. The tool will not claim to provide full session auditing.
+
+## Code structure
+
+```text
+cmd/velosh/             entry point; also acts as the askpass helper
+internal/app/         list, connect, edit: everything the CLI and TUI share
+internal/cli/         Cobra commands
+internal/tui/         Bubble Tea screens
+internal/inventory/   Vault and personal lists, validation
+internal/credential/  the five login methods
+internal/keychain/    Windows, Linux desktop and kernel keyring storage
+internal/vault/       login, tokens, KV, signing
+internal/sshexec/     temporary config, agent, askpass, running ssh
+demo/                 Docker Compose: OpenBao, a bastion and two SSH servers
+```
+
+The CLI and TUI call only `internal/app`. Each login method implements one small interface:
+
+```go
+type Source interface {
+    // Credential returns what ssh needs for one connection.
+    // The caller must call Close, which discards it.
+    Credential(ctx context.Context, s inventory.Server) (Credential, error)
+}
+```
+
+There is no general provider framework yet. AWS support should shape that interface when it is actually built.
+
+**Libraries:** Go, Cobra, Bubble Tea v2, Lip Gloss v2, Huh v2, `hashicorp/vault/api` (MPL-2.0), `zalando/go-keyring`, `golang.org/x/crypto/ssh`, `golang.org/x/sys`.
+
+**License:** Apache-2.0.
+
+## Error messages
+
+Every failure says what happened and what to do next.
+
+| Situation | Message |
+|---|---|
+| Token expired | Your login expired. Run `velosh login`. |
+| Vault unreachable | Can't reach Vault at `<address>`. Personal servers still work. |
+| Signing refused | Your account isn't allowed to connect to `production`. Ask your Vault administrator. |
+| Server rejects certificate | Vault issued a certificate but `web-01` refused it. Check its trusted CA and principals. |
+| Host key changed | The identity of `web-01` changed. Not connecting. |
+
+## Testing
+
+- **Unit:** validation, name matching, inventory conflicts, askpass prompt matching.
+- **Integration, on every change:** real OpenSSH servers against both Vault and OpenBao, for every login method, directly and through a bastion, and every refusal in [Access control](#access-control).
+- **Leak test:** connect using a marker secret, then search process arguments, environment, temporary files and output for it.
+- **TUI:** Backspace sent as both `0x08` and `0x7f` must delete a character in every field.
+- **Speed:** the limits in [Speed](#speed).
+- **Platforms:** Windows and Linux.
+
+## Build order
+
+Step 1 is written and passes on Linux. It is not done until the same tests pass on Windows. It already includes the 8-hour token and reads the shared list from Vault, but does not keep a local copy of the list yet.
+
+| Step | Result | Done when |
+|---|---|---|
+| 1. Connect | Demo, Vault login, certificate `connect`, direct and through a bastion | Sessions open on Windows and Linux |
+| 2. Team | 8-hour token, shared list, local copy | A new user needs only the Vault address and their login |
+| 3. Passwords | Save once, Vault passwords and keys, existing SSH keys | All five methods pass, including the leak test |
+| 4. TUI | List, search, form, connect, connection reuse | Speed and Backspace tests pass; no feature is TUI-only |
+| 5. Release | Installers, setup guide, security policy | The five-minute goal is met by someone new |
+
+After step 2, show it to 5–10 people who run Vault or OpenBao before building the rest.
+
+## What was tested for this design
+
+Tests ran on Linux with OpenSSH 9.6 and OpenBao 2.7.4, first with a throwaway prototype. Certificate logins, bastions and the refusals below were then repeated with the step 1 code, on both OpenBao and HashiCorp Vault 2.2.3.
+
+| Claim | Result |
+|---|---|
+| In-memory key and certificate can log in, even when the user's SSH config blocks agents | Works |
+| UAT certificate on a production server | Refused by the server |
+| UAT user asking Vault for a production role or principal | Refused by Vault |
+| UAT user listing environments | Sees the name `production`; reading it is refused |
+| Password through the askpass helper | Works, directly and through a bastion with a separate prompt per hop |
+| Saving only after success | OpenSSH signals success; no signal after a wrong password |
+| 8-hour Vault login | Token issued with an 8-hour life |
+| Kernel keyring with 8-hour expiry | Accepted by Linux; not yet tested across separate logins |
+| Host key question goes to the askpass helper | Confirmed, hence strict checking |
+| Exit code and Vault user name in the server log | Both work |
+| Certificates through a bastion | Works with separate certificates; refused if either is missing |
+| Bastion options | Must be in the config file, because command-line options do not reach the bastion connection |
+| Speed, all on one machine | Plain `ssh` about 180 ms; reused connection 6 ms; preparing a certificate, including Vault, 3 ms |
+
+**Not tested yet:** running on Windows (the code compiles, and CI will run it), desktop keychains, private keys from KV, connection reuse together with certificates or a bastion, and the credential-free host key check. Windows is the largest risk, so it is part of step 1.
+
+## Open questions
+
+1. **Name.** `velosh` had no npm, PyPI, crates.io or Homebrew package, and no SSH tool by that name was found, when checked on 2026-12-25. Search trademarks and domains before launch.
+2. **What if Windows OpenSSH cannot use the in-memory agent or password helper reliably?** Step 1 answers this. The fallback is Go's own SSH library on Windows, at the cost of handling the terminal ourselves.

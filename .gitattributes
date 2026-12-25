@@ -1,0 +1,2 @@
+# Shell scripts for the demo break if Windows checks them out with CRLF.
+* text=auto eol=lf

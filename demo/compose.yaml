@@ -1,0 +1,48 @@
+# A throwaway Vault-compatible server and SSH servers. For trying velosh only:
+# the passwords are public. Everything listens on this computer only.
+name: velosh-demo
+
+x-sshd: &sshd
+  build: ./sshd
+  volumes: [shared:/shared]
+
+services:
+  openbao:
+    image: openbao/openbao:2.7.4
+    command: server -dev -dev-root-token-id=demo-root -dev-listen-address=0.0.0.0:8200
+    environment: { SKIP_SETCAP: "true" }
+    ports: ["127.0.0.1:18200:8200"]
+
+  setup:
+    image: openbao/openbao:2.7.4
+    depends_on: [openbao, web, bastion, db]
+    entrypoint: ["/bin/sh", "/setup.sh"]
+    user: root
+    environment: { BAO_ADDR: "http://openbao:8200", BAO_TOKEN: demo-root }
+    volumes: ["./setup.sh:/setup.sh:ro", "shared:/shared"]
+
+  web:
+    <<: *sshd
+    hostname: web
+    environment: { PRINCIPAL: uat-deploy }
+    ports: ["127.0.0.1:12201:22"]
+
+  bastion:
+    <<: *sshd
+    hostname: bastion
+    environment: { PRINCIPAL: uat-bastion }
+    ports: ["127.0.0.1:12200:22"]
+    networks: [default, private]
+
+  # No published port and no shared network with web: only the bastion reaches it.
+  db:
+    <<: *sshd
+    hostname: db
+    environment: { PRINCIPAL: uat-deploy }
+    networks: [private]
+
+networks:
+  private: { internal: true }
+
+volumes:
+  shared:

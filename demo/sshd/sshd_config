@@ -1,0 +1,9 @@
+HostKey /etc/ssh/ssh_host_ed25519_key
+TrustedUserCAKeys /shared/ca.pub
+AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
+AuthorizedKeysFile none
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+AllowTcpForwarding yes
+LogLevel VERBOSE

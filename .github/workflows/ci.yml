@@ -1,0 +1,38 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix: { os: [ubuntu-latest, windows-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      # The tests run the real ssh client, which is the point on Windows.
+      - run: ssh -V
+      - run: go vet ./...
+      - run: go test ./...
+      - run: go build ./cmd/velosh
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: go build ./cmd/velosh
+      - run: docker compose -f demo/compose.yaml up -d --build
+      - name: Log in, connect directly and through the bastion, and be refused
+        run: |
+          timeout 60 sh -c 'until docker compose -f demo/compose.yaml logs setup | grep -q "demo is ready"; do sleep 1; done'
+          echo demo | ./velosh login --address http://127.0.0.1:18200 -u asha
+          test "$(./velosh connect web-01 -- hostname)" = web
+          test "$(./velosh connect db-01 -- hostname)" = db
+          if ./velosh connect production/web-01 -- hostname; then exit 1; fi
+          ./velosh logout

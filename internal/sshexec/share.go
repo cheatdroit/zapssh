@@ -37,7 +37,7 @@ func Reuse(ctx context.Context, o Options) (res Result, ok bool, err error) {
 	// If the connection closes at this very moment, ssh would open a new one.
 	// This makes that attempt fail and leave a mark instead.
 	missed := filepath.Join(dir, "missed")
-	cfg := fmt.Sprintf("Host %s\n  HostName velosh.invalid\n  ControlMaster no\n  ControlPath %s\n  ProxyCommand touch '%s'\n",
+	cfg := fmt.Sprintf("Host %s\n  HostName zapssh.invalid\n  ControlMaster no\n  ControlPath %s\n  ProxyCommand touch '%s'\n",
 		targetAlias, configPath(o.SharePath), strings.ReplaceAll(missed, "%", "%%"))
 	path := filepath.Join(dir, "config")
 	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {

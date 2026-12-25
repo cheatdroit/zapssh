@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"strings"
 
-	"velosh/internal/inventory"
-	"velosh/internal/keychain"
-	"velosh/internal/vault"
+	"zapssh/internal/inventory"
+	"zapssh/internal/keychain"
+	"zapssh/internal/vault"
 )
 
 // Get returns a server's current entry and its bastion's name, from Vault for
@@ -22,7 +22,7 @@ func (a *App) Get(ctx context.Context, name string) (inventory.Server, error) {
 func (a *App) Add(ctx context.Context, s inventory.Server, cred *vault.Credential) error {
 	return a.change(ctx, s.Env, cred, s.Name, func(servers map[string]inventory.Server) error {
 		if _, ok := servers[s.Name]; ok {
-			return fmt.Errorf("%s already exists; use: velosh edit %s", s.FullName(), s.FullName())
+			return fmt.Errorf("%s already exists; use: zapssh edit %s", s.FullName(), s.FullName())
 		}
 		servers[s.Name] = s
 		return nil

@@ -1,14 +1,14 @@
 # Security policy
 
-velosh handles passwords, keys and Vault logins, so please report problems privately.
+zapssh handles passwords, keys and Vault logins, so please report problems privately.
 
 ## Report a vulnerability
 
 Use **Security → Report a vulnerability** on this repository's GitHub page. Please do not open a public issue.
 
-Say which version you use (`velosh --version`), your operating system, and how to reproduce it. Never include real passwords, keys or tokens.
+Say which version you use (`zapssh --version`), your operating system, and how to reproduce it. Never include real passwords, keys or tokens.
 
-velosh is maintained by volunteers. We aim to answer within a week, and to publish a fix and an advisory before details become public. You will be credited unless you prefer not to be.
+zapssh is maintained by volunteers. We aim to answer within a week, and to publish a fix and an advisory before details become public. You will be credited unless you prefer not to be.
 
 ## Supported versions
 
@@ -19,9 +19,9 @@ Only the latest release gets security fixes.
 For example:
 
 - a password, key or token ends up in a file, log, process argument or on the wrong server
-- a server list entry makes velosh run a command or change ssh's options
+- a server list entry makes zapssh run a command or change ssh's options
 - connecting to a server whose identity did not match
-- a login that still works after `velosh logout`
+- a login that still works after `zapssh logout`
 
 These are known limits, not vulnerabilities:
 

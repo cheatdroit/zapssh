@@ -12,9 +12,9 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"velosh/internal/inventory"
-	"velosh/internal/keychain"
-	"velosh/internal/vault"
+	"zapssh/internal/inventory"
+	"zapssh/internal/keychain"
+	"zapssh/internal/vault"
 )
 
 // person answers questions like someone at the terminal.
@@ -280,7 +280,7 @@ func TestEditingSharedLists(t *testing.T) {
 func TestPersonalWorksWithoutVault(t *testing.T) {
 	w := setup(t)
 	a := open(t)
-	if _, err := a.Servers(t.Context(), false); err == nil || !strings.Contains(err.Error(), "velosh add") {
+	if _, err := a.Servers(t.Context(), false); err == nil || !strings.Contains(err.Error(), "zapssh add") {
 		t.Errorf("empty: %v", err)
 	}
 	add(t, a, w.personal("nas", w.web, ""), nil)

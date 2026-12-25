@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"velosh/internal/inventory"
-	"velosh/internal/vault"
+	"zapssh/internal/inventory"
+	"zapssh/internal/vault"
 )
 
 // route is a server and, if it needs one, its bastion.
@@ -37,7 +37,7 @@ func pick(all []inventory.Server, name string) (route, error) {
 		}
 	}
 	if len(matches) == 0 {
-		return route{}, fmt.Errorf("%w: %s; see: velosh list", errNoServer, name)
+		return route{}, fmt.Errorf("%w: %s; see: zapssh list", errNoServer, name)
 	}
 	if len(matches) > 1 {
 		names := make([]string, len(matches))

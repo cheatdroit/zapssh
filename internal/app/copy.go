@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"velosh/internal/config"
-	"velosh/internal/inventory"
+	"zapssh/internal/config"
+	"zapssh/internal/inventory"
 )
 
 // listCopy is the local copy of the shared server list. It holds names,
@@ -32,7 +32,7 @@ func copyFor(c config.Config, user string) listCopy {
 	}
 	id, _ := json.Marshal([]string{c.Address, c.Namespace, c.KVMount, c.Prefix, user})
 	sum := sha256.Sum256(id)
-	return listCopy{filepath.Join(dir, "velosh", "servers-"+hex.EncodeToString(sum[:12])+".json")}
+	return listCopy{filepath.Join(dir, "zapssh", "servers-"+hex.EncodeToString(sum[:12])+".json")}
 }
 
 // load returns the copied servers and when they were saved. Entries are

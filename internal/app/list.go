@@ -9,8 +9,8 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"velosh/internal/inventory"
-	"velosh/internal/vault"
+	"zapssh/internal/inventory"
+	"zapssh/internal/vault"
 )
 
 // copyAge is how old the local copy may be before a list asks Vault again.
@@ -35,7 +35,7 @@ func (a *App) Servers(ctx context.Context, refresh bool) (List, error) {
 	switch {
 	case err == nil:
 	case len(personal) == 0 && a.Config.Address == "":
-		return List{}, errors.New("no servers yet; add your own with: velosh add, or use your team's with: velosh login")
+		return List{}, errors.New("no servers yet; add your own with: zapssh add, or use your team's with: zapssh login")
 	case len(personal) == 0:
 		return List{}, err
 	case a.Config.Address != "": // otherwise Vault is simply not used here

@@ -11,7 +11,7 @@ import (
 	"github.com/zalando/go-keyring"
 )
 
-const service = "velosh"
+const service = "zapssh"
 
 // ErrNotFound means nothing is stored under the key.
 var ErrNotFound = errors.New("not found in keychain")

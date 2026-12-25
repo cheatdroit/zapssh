@@ -1,8 +1,8 @@
-# velosh
+# zapssh
 
 Fast SSH for teams that keep access in HashiCorp Vault or OpenBao. Log in once, see the servers you may use, and connect. No shared keys, no server passwords, and no separate `vault` CLI.
 
-- **Without Vault:** type a server's password once. After that, velosh logs you in.
+- **Without Vault:** type a server's password once. After that, zapssh logs you in.
 - **With Vault or OpenBao:** log in once in the morning. Your team's servers appear, and connecting needs nothing more for 8 hours.
 - **Fast:** the list opens in about 30 ms, and going back to a server you just used takes about 20 ms on Linux.
 
@@ -10,36 +10,36 @@ Fast SSH for teams that keep access in HashiCorp Vault or OpenBao. Log in once, 
 
 ## Install
 
-velosh needs OpenSSH 8.4 or newer, which Linux and current Windows include. Neither installer needs administrator rights.
+zapssh needs OpenSSH 8.4 or newer, which Linux and current Windows include. Neither installer needs administrator rights.
 
 Linux:
 
 ```bash
-curl -fsSL https://github.com/OWNER/velosh/releases/latest/download/install.sh | sh
+curl -fsSL https://github.com/OWNER/zapssh/releases/latest/download/install.sh | sh
 ```
 
 Windows, in PowerShell:
 
 ```powershell
-irm https://github.com/OWNER/velosh/releases/latest/download/install.ps1 | iex
+irm https://github.com/OWNER/zapssh/releases/latest/download/install.ps1 | iex
 ```
 
-There are also `.deb`, `.rpm` and plain archives on the [releases page](https://github.com/OWNER/velosh/releases). To update, install again.
+There are also `.deb`, `.rpm` and plain archives on the [releases page](https://github.com/OWNER/zapssh/releases). To update, install again.
 
 To check that a file you downloaded was built from this source:
 
 ```bash
-gh attestation verify velosh_linux_amd64.deb --repo OWNER/velosh
+gh attestation verify zapssh_linux_amd64.deb --repo OWNER/zapssh
 ```
 
-To uninstall, run `velosh logout`, then delete `~/.local/bin/velosh` on Linux or `%LocalAppData%\Programs\velosh` on Windows. Your settings and personal servers are in `~/.config/velosh` or `%AppData%\velosh`.
+To uninstall, run `zapssh logout`, then delete `~/.local/bin/zapssh` on Linux or `%LocalAppData%\Programs\zapssh` on Windows. Your settings and personal servers are in `~/.config/zapssh` or `%AppData%\zapssh`.
 
 ## The interactive list
 
-Run `velosh` on its own:
+Run `zapssh` on its own:
 
 ```bash
-velosh
+zapssh
 ```
 
 Type to search, and press Enter to connect. When you leave the server, you are back in the list.
@@ -52,38 +52,38 @@ Type to search, and press Enter to connect. When you leave the server, you are b
 | Ctrl+R | Refresh |
 | Esc | Clear the search, then quit |
 
-On Linux, a server you connected to stays open in the background for 5 minutes after you leave it, so the next connection skips the login. `velosh logout` ends this for shared servers. To turn it off, put `reuse_connections: false` in velosh's `config.yaml`.
+On Linux, a server you connected to stays open in the background for 5 minutes after you leave it, so the next connection skips the login. `zapssh logout` ends this for shared servers. To turn it off, put `reuse_connections: false` in zapssh's `config.yaml`.
 
 ## Use it without Vault
 
 Add a server and connect. You type the password once; after it works, it is saved in your system's keychain.
 
 ```bash
-velosh add my-server --host 192.168.1.20 --user admin
+zapssh add my-server --host 192.168.1.20 --user admin
 ```
 
 ```bash
-velosh connect my-server
+zapssh connect my-server
 ```
 
 To use a key file instead of a password:
 
 ```bash
-velosh add my-ec2 --host 203.0.113.7 --user ubuntu --key-file ~/.ssh/my-ec2.pem
+zapssh add my-ec2 --host 203.0.113.7 --user ubuntu --key-file ~/.ssh/my-ec2.pem
 ```
 
-`velosh forget my-server` deletes a saved password, and `velosh remove my-server` removes the server. On Linux without a desktop keychain, such as WSL, passwords are remembered for 8 hours or until restart.
+`zapssh forget my-server` deletes a saved password, and `zapssh remove my-server` removes the server. On Linux without a desktop keychain, such as WSL, passwords are remembered for 8 hours or until restart.
 
 ## Use it with your own Vault
 
 An administrator follows [the setup guide](docs/vault-setup.md) once, which takes about 15 minutes. After that, each teammate only needs this:
 
 ```bash
-velosh login --address https://vault.example.com:8200
+zapssh login --address https://vault.example.com:8200
 ```
 
 ```bash
-velosh
+zapssh
 ```
 
 ## Try the demo
@@ -97,39 +97,39 @@ docker compose -f demo/compose.yaml up -d --build
 ```
 
 ```bash
-go build ./cmd/velosh
+go build ./cmd/zapssh
 ```
 
 Log in with username `asha` and password `demo`:
 
 ```bash
-./velosh login --address http://127.0.0.1:18200
+./zapssh login --address http://127.0.0.1:18200
 ```
 
 ```bash
-./velosh list
+./zapssh list
 ```
 
 ```bash
-./velosh connect web-01
+./zapssh connect web-01
 ```
 
 `db-01` can only be reached through the bastion, which happens automatically:
 
 ```bash
-./velosh connect db-01
+./zapssh connect db-01
 ```
 
-`old-01` only accepts a password. velosh fetches it from Vault, so you are not asked:
+`old-01` only accepts a password. zapssh fetches it from Vault, so you are not asked:
 
 ```bash
-./velosh connect old-01
+./zapssh connect old-01
 ```
 
 `asha` has no production access, so Vault refuses this:
 
 ```bash
-./velosh connect production/web-01
+./zapssh connect production/web-01
 ```
 
 If `list` finds no server list, the demo is still starting; try again in a few seconds. To remove the demo:
@@ -140,7 +140,7 @@ docker compose -f demo/compose.yaml down -v
 
 ## Speed
 
-`velosh list` reads a local copy of the server list, so it is instant. The copy is refreshed after 5 minutes; use `velosh list --refresh` to see a change sooner. Connecting always checks the server's entry with Vault, so an old copy never decides where you connect.
+`zapssh list` reads a local copy of the server list, so it is instant. The copy is refreshed after 5 minutes; use `zapssh list --refresh` to see a change sooner. Connecting always checks the server's entry with Vault, so an old copy never decides where you connect.
 
 ## Security
 
@@ -154,7 +154,7 @@ Please report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). [DESIGN.md](DESIGN.md) explains how velosh works and why.
+See [CONTRIBUTING.md](CONTRIBUTING.md). [DESIGN.md](DESIGN.md) explains how zapssh works and why.
 
 ## License
 

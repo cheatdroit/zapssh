@@ -1,4 +1,4 @@
-// Package cli defines the velosh commands.
+// Package cli defines the zapssh commands.
 package cli
 
 import (
@@ -16,12 +16,12 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"velosh/internal/app"
-	"velosh/internal/config"
-	"velosh/internal/inventory"
-	"velosh/internal/sshexec"
-	"velosh/internal/tty"
-	"velosh/internal/tui"
+	"zapssh/internal/app"
+	"zapssh/internal/config"
+	"zapssh/internal/inventory"
+	"zapssh/internal/sshexec"
+	"zapssh/internal/tty"
+	"zapssh/internal/tui"
 )
 
 // Version is set when a release is built.
@@ -32,7 +32,7 @@ type exitCode int
 
 func (e exitCode) Error() string { return fmt.Sprintf("exit status %d", int(e)) }
 
-// Main runs velosh and returns the process exit code.
+// Main runs zapssh and returns the process exit code.
 func Main(args []string) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -49,7 +49,7 @@ func Main(args []string) int {
 	case errors.Is(err, context.Canceled):
 		return 130
 	}
-	fmt.Fprintln(os.Stderr, "velosh:", err)
+	fmt.Fprintln(os.Stderr, "zapssh:", err)
 	// ssh uses 255 for its own failures, so scripts can tell them apart
 	// from the remote command's exit code.
 	return 255
@@ -57,9 +57,9 @@ func Main(args []string) int {
 
 func newRoot() *cobra.Command {
 	root := &cobra.Command{
-		Use:           "velosh",
+		Use:           "zapssh",
 		Short:         "Fast SSH for teams that keep access in Vault or OpenBao",
-		Long:          "Fast SSH for teams that keep access in Vault or OpenBao.\n\nRun velosh without a command to open the interactive list.",
+		Long:          "Fast SSH for teams that keep access in Vault or OpenBao.\n\nRun zapssh without a command to open the interactive list.",
 		Version:       Version,
 		SilenceUsage:  true,
 		SilenceErrors: true,
@@ -131,11 +131,11 @@ func loginCmd() *cobra.Command {
 				var l app.List
 				if l, err = a.Servers(cmd.Context(), true); err == nil {
 					printWarnings(cmd, l)
-					fmt.Fprintf(cmd.OutOrStdout(), "Servers you can use: %d. See them with: velosh list\n", len(l.Servers))
+					fmt.Fprintf(cmd.OutOrStdout(), "Servers you can use: %d. See them with: zapssh list\n", len(l.Servers))
 				}
 			}
 			if err != nil {
-				fmt.Fprintln(cmd.ErrOrStderr(), "velosh: warning:", err)
+				fmt.Fprintln(cmd.ErrOrStderr(), "zapssh: warning:", err)
 			}
 			return nil
 		},
@@ -185,7 +185,7 @@ func statusCmd() *cobra.Command {
 				return err
 			}
 			if a.Config.Address == "" {
-				fmt.Fprintln(out, "Vault:   not used; to use your team's servers: velosh login")
+				fmt.Fprintln(out, "Vault:   not used; to use your team's servers: zapssh login")
 				return nil
 			}
 			fmt.Fprintln(out, "Vault:  ", a.Config.Address)
@@ -251,7 +251,7 @@ func listCmd() *cobra.Command {
 
 func printWarnings(cmd *cobra.Command, l app.List) {
 	for _, w := range l.Warnings {
-		fmt.Fprintln(cmd.ErrOrStderr(), "velosh: warning:", w)
+		fmt.Fprintln(cmd.ErrOrStderr(), "zapssh: warning:", w)
 	}
 }
 
@@ -286,12 +286,12 @@ func connectCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "connect <server> [-- command]",
 		Short: "Open an SSH session or run a command",
-		Example: "  velosh connect production/web-01\n" +
-			"  velosh connect web-01 -- uptime",
+		Example: "  zapssh connect production/web-01\n" +
+			"  zapssh connect web-01 -- uptime",
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if len(args) > 1 && cmd.ArgsLenAtDash() != 1 {
-				return errors.New("put -- before the remote command: velosh connect <server> -- <command>")
+				return errors.New("put -- before the remote command: zapssh connect <server> -- <command>")
 			}
 			a, err := app.Open()
 			if err != nil {
@@ -302,7 +302,7 @@ func connectCmd() *cobra.Command {
 				Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
 			})
 			for _, n := range res.Notes {
-				fmt.Fprintln(cmd.ErrOrStderr(), "velosh:", n)
+				fmt.Fprintln(cmd.ErrOrStderr(), "zapssh:", n)
 			}
 			if err != nil {
 				return err

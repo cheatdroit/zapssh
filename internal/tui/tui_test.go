@@ -11,9 +11,9 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"velosh/internal/app"
-	"velosh/internal/inventory"
-	"velosh/internal/vault"
+	"zapssh/internal/app"
+	"zapssh/internal/inventory"
+	"zapssh/internal/vault"
 )
 
 type fake struct {

@@ -11,7 +11,7 @@ import (
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
 
-	"velosh/internal/tty"
+	"zapssh/internal/tty"
 )
 
 // input gets answers from the person at the terminal, or one per line from

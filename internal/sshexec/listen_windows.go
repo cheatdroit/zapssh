@@ -20,7 +20,7 @@ const (
 )
 
 // privateDir uses the user's temporary folder, which other users cannot read.
-func privateDir() (string, error) { return os.MkdirTemp("", "velosh-") }
+func privateDir() (string, error) { return os.MkdirTemp("", "zapssh-") }
 
 func listen(_, name string) (net.Listener, string, error) {
 	id := make([]byte, 16)
@@ -31,7 +31,7 @@ func listen(_, name string) (net.Listener, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	path := `\\.\pipe\velosh-` + name + "-" + hex.EncodeToString(id)
+	path := `\\.\pipe\zapssh-` + name + "-" + hex.EncodeToString(id)
 	l, err := winio.ListenPipe(path, &winio.PipeConfig{
 		// Only the current user may open the pipe.
 		SecurityDescriptor: "D:P(A;;GA;;;" + user.User.Sid.String() + ")",

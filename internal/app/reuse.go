@@ -8,8 +8,8 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"velosh/internal/inventory"
-	"velosh/internal/sshexec"
+	"zapssh/internal/inventory"
+	"zapssh/internal/sshexec"
 )
 
 // After the first connection to a server, OpenSSH keeps it open for a few
@@ -27,13 +27,13 @@ func (a *App) reuseDir() string {
 		return "" // Windows OpenSSH has no connection sharing
 	}
 	if d := os.Getenv("XDG_RUNTIME_DIR"); d != "" {
-		return filepath.Join(d, "velosh")
+		return filepath.Join(d, "zapssh")
 	}
 	d, err := os.UserCacheDir()
 	if err != nil {
 		return ""
 	}
-	return filepath.Join(d, "velosh", "ssh")
+	return filepath.Join(d, "zapssh", "ssh")
 }
 
 // reusePath returns "" when the connection must not be shared.

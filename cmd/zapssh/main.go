@@ -1,11 +1,11 @@
-// Command velosh is a fast SSH client for teams that keep access in Vault or OpenBao.
+// Command zapssh is a fast SSH client for teams that keep access in Vault or OpenBao.
 package main
 
 import (
 	"os"
 
-	"velosh/internal/cli"
-	"velosh/internal/sshexec"
+	"zapssh/internal/cli"
+	"zapssh/internal/sshexec"
 )
 
 func main() {

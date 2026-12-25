@@ -10,18 +10,18 @@ import (
 	"sync"
 	"time"
 
-	"velosh/internal/inventory"
+	"zapssh/internal/inventory"
 )
 
-// While a password login runs, ssh starts velosh again for two things: to ask
+// While a password login runs, ssh starts zapssh again for two things: to ask
 // a question (SSH_ASKPASS), and to report a successful login (LocalCommand).
 // That second process only passes a message to the first over a private socket.
 const (
-	envHelper    = "VELOSH_HELPER"     // socket of the running velosh
-	envSelf      = "VELOSH_SELF"       // path of the velosh program
-	envAgent     = "VELOSH_AGENT"      // agent holding this connection's keys
-	envUserAgent = "VELOSH_USER_AGENT" // the user's own agent
-	connectedArg = "--velosh-connected"
+	envHelper    = "ZAPSSH_HELPER"     // socket of the running zapssh
+	envSelf      = "ZAPSSH_SELF"       // path of the zapssh program
+	envAgent     = "ZAPSSH_AGENT"      // agent holding this connection's keys
+	envUserAgent = "ZAPSSH_USER_AGENT" // the user's own agent
+	connectedArg = "--zapssh-connected"
 )
 
 type question struct {

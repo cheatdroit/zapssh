@@ -1,6 +1,6 @@
-# A throwaway Vault-compatible server and SSH servers. For trying velosh only:
+# A throwaway Vault-compatible server and SSH servers. For trying zapssh only:
 # the passwords are public. Everything listens on this computer only.
-name: velosh-demo
+name: zapssh-demo
 
 x-sshd: &sshd
   build: ./sshd

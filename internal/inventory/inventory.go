@@ -107,7 +107,7 @@ func Parse(env string, data []byte) (map[string]Server, error) {
 		return nil, fmt.Errorf("server list for %s: unexpected data at the end", env)
 	}
 	if doc.Version != 1 {
-		return nil, fmt.Errorf("server list for %s has version %d; this velosh understands version 1", env, doc.Version)
+		return nil, fmt.Errorf("server list for %s has version %d; this zapssh understands version 1", env, doc.Version)
 	}
 	out := make(map[string]Server, len(doc.Servers))
 	for name, s := range doc.Servers {

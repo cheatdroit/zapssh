@@ -13,8 +13,8 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
-	"velosh/internal/app"
-	"velosh/internal/inventory"
+	"zapssh/internal/app"
+	"zapssh/internal/inventory"
 )
 
 // Run shows the TUI until the user quits.

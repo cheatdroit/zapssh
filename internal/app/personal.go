@@ -10,8 +10,8 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
-	"velosh/internal/config"
-	"velosh/internal/inventory"
+	"zapssh/internal/config"
+	"zapssh/internal/inventory"
 )
 
 // personalPath is the list of servers kept only on this computer, beside the

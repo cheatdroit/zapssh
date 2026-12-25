@@ -7,9 +7,9 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"velosh/internal/app"
-	"velosh/internal/inventory"
-	"velosh/internal/vault"
+	"zapssh/internal/app"
+	"zapssh/internal/inventory"
+	"zapssh/internal/vault"
 )
 
 // serverFlags are shared by add and edit.
@@ -38,9 +38,9 @@ func addCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "add <name>",
 		Short: "Add a server, for yourself or for your team",
-		Example: "  velosh add nas --host 192.168.1.20 --user admin\n" +
-			"  velosh add ec2 --host 203.0.113.7 --user ubuntu --login agent --key-file ~/.ssh/ec2.pem\n" +
-			"  velosh add old-db --env uat --host 10.0.2.9 --user root --login vault-password",
+		Example: "  zapssh add nas --host 192.168.1.20 --user admin\n" +
+			"  zapssh add ec2 --host 203.0.113.7 --user ubuntu --login agent --key-file ~/.ssh/ec2.pem\n" +
+			"  zapssh add old-db --env uat --host 10.0.2.9 --user root --login vault-password",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			s := f.s
@@ -96,7 +96,7 @@ func addCmd() *cobra.Command {
 			if err := a.Add(cmd.Context(), s, cred); err != nil {
 				return err
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Added %s. Connect with: velosh connect %s\n", s.FullName(), s.FullName())
+			fmt.Fprintf(cmd.OutOrStdout(), "Added %s. Connect with: zapssh connect %s\n", s.FullName(), s.FullName())
 			return nil
 		},
 	}
@@ -155,12 +155,12 @@ func editCmd() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "edit <server>",
 		Short: "Change a server",
-		Example: "  velosh edit nas --host 192.168.1.30\n" +
-			"  velosh edit uat/old-db --new-password",
+		Example: "  zapssh edit nas --host 192.168.1.30\n" +
+			"  zapssh edit uat/old-db --new-password",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Flags().NFlag() == 0 {
-				return errors.New("say what to change, for example --host 10.0.0.5; see: velosh edit --help")
+				return errors.New("say what to change, for example --host 10.0.0.5; see: zapssh edit --help")
 			}
 			var err error
 			if f.s.KeyFile, err = app.KeyFilePath(f.s.KeyFile); err != nil {
@@ -178,7 +178,7 @@ func editCmd() *cobra.Command {
 			after := before
 			update(&after)
 			if newPassword && after.Auth != inventory.AuthVaultPassword {
-				return fmt.Errorf("--new-password is for passwords stored in Vault; for a saved personal password use: velosh forget %s", before.FullName())
+				return fmt.Errorf("--new-password is for passwords stored in Vault; for a saved personal password use: zapssh forget %s", before.FullName())
 			}
 			cred, err := f.credential(cmd, after, newPassword || after.Auth != before.Auth)
 			if err != nil {
@@ -247,7 +247,7 @@ func forgetCmd() *cobra.Command {
 				return err
 			}
 			if s.Auth != inventory.AuthPassword {
-				return fmt.Errorf("velosh saves no password for %s", s.FullName())
+				return fmt.Errorf("zapssh saves no password for %s", s.FullName())
 			}
 			if err := a.Forget(s); err != nil {
 				return err

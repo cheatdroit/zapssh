@@ -1,10 +1,10 @@
-# velosh: v0.1 design
+# zapssh: v0.1 design
 
-Status: implemented on Linux, 2026-12-25; not yet run on Windows. `velosh` is a working name.
+Status: implemented on Linux, 2026-12-25; not yet run on Windows.
 
 ## Summary
 
-`velosh` is a single-binary terminal SSH client for teams that keep access in HashiCorp Vault or OpenBao. A new teammate installs it, enters the Vault address, logs in once, and sees the servers they are allowed to use. Connecting takes no password, no shared key and no separate `vault` CLI.
+`zapssh` is a single-binary terminal SSH client for teams that keep access in HashiCorp Vault or OpenBao. A new teammate installs it, enters the Vault address, logs in once, and sees the servers they are allowed to use. Connecting takes no password, no shared key and no separate `vault` CLI.
 
 It also works for one person without Vault: type a server's password once, and it is saved in the operating system's keychain.
 
@@ -36,14 +36,14 @@ The closest existing tool is [purple](https://github.com/erickochen/purple), whi
 ## Commands
 
 ```text
-velosh                     open the TUI
-velosh login               log in to Vault (asks for the address the first time)
-velosh logout              revoke the token, close reused connections
-velosh status              Vault address, user, time left, ssh version
-velosh list [text]         list or search servers; --json for scripts
-velosh connect <server> [-- command]
-velosh add | edit | remove <server>
-velosh forget <server>     delete a saved password
+zapssh                     open the TUI
+zapssh login               log in to Vault (asks for the address the first time)
+zapssh logout              revoke the token, close reused connections
+zapssh status              Vault address, user, time left, ssh version
+zapssh list [text]         list or search servers; --json for scripts
+zapssh connect <server> [-- command]
+zapssh add | edit | remove <server>
+zapssh forget <server>     delete a saved password
 ```
 
 - A server's full name is `environment/name`, such as `production/web-01`. The short name works when it is unambiguous; otherwise the command lists the matches and stops.
@@ -55,7 +55,7 @@ velosh forget <server>     delete a saved password
 ## TUI
 
 ```text
-┌ velosh ────────────────────────── asha · Vault OK · 7h left ┐
+┌ zapssh ────────────────────────── asha · Vault OK · 7h left ┐
 │ Search: web_                                                │
 │                                                             │
 │ production                                                  │
@@ -91,7 +91,7 @@ A mistyped password is never saved, because saving waits for OpenSSH to report a
 
 **With Vault or OpenBao: log in once per workday.**
 
-1. `velosh login` asks for the Vault username and password.
+1. `zapssh login` asks for the Vault username and password.
 2. For the next 8 hours, connecting to any permitted server asks for nothing.
 3. After 8 hours the user logs in to Vault again.
 
@@ -109,15 +109,15 @@ For each connection the tool writes a temporary SSH config containing no secrets
 
 | Method | Where the credential comes from | How it reaches `ssh` |
 |---|---|---|
-| `certificate` | New key pair per connection, signed by Vault | Agent inside `velosh`, in memory |
+| `certificate` | New key pair per connection, signed by Vault | Agent inside `zapssh`, in memory |
 | `vault-key` | Private key in Vault KV | Same in-memory agent |
 | `vault-password` | Password in Vault KV | One-time `SSH_ASKPASS` helper |
 | `password` | Typed once, then the OS keychain | Same helper |
 | `agent` | User's own keys or agent, or a named key file | Plain `ssh` |
 
-**Certificates.** `velosh` creates an Ed25519 key pair in memory, asks Vault to sign the public half, and offers both to `ssh` through a private agent socket (a named pipe on Windows). The private key is never written to disk. Certificates last two minutes, which only has to cover the login; an open session continues after expiry. Agent forwarding is off.
+**Certificates.** `zapssh` creates an Ed25519 key pair in memory, asks Vault to sign the public half, and offers both to `ssh` through a private agent socket (a named pipe on Windows). The private key is never written to disk. Certificates last two minutes, which only has to cover the login; an open session continues after expiry. Agent forwarding is off.
 
-**Passwords.** `ssh` calls `velosh` back as its askpass helper, which fetches the password over a private, single-use socket. The password never appears in arguments, environment variables or files.
+**Passwords.** `ssh` calls `zapssh` back as its askpass helper, which fetches the password over a private, single-use socket. The password never appears in arguments, environment variables or files.
 
 OpenSSH sends every question to that helper, including "is this host key correct?". The helper itself answers only the exact password prompt of a server on the route, once per connection. Anything else is shown to the user, so an unknown server must be confirmed before its password is asked for or sent. If the helper has no answer, it stops `ssh`; otherwise `ssh` would send an empty password, which the server counts as a failed login.
 
@@ -140,7 +140,7 @@ The generated config gives each host a plain internal name (`h0`, `h1`) because 
 
 Tests enforce the search and reconnect limits; the others are measured by hand. They hold because:
 
-1. **The list opens from a local copy**, made at login. The copy has names, addresses and users, but no secrets. The TUI refreshes it in the background. `velosh list` asks Vault again once the copy is 5 minutes old, or at once with `--refresh`, and falls back to the copy with a warning if Vault is unreachable.
+1. **The list opens from a local copy**, made at login. The copy has names, addresses and users, but no secrets. The TUI refreshes it in the background. `zapssh list` asks Vault again once the copy is 5 minutes old, or at once with `--refresh`, and falls back to the copy with a warning if Vault is unreachable.
 2. **Vault requests run in parallel:** fresh server entry, credential and bastion credential. `ssh` starts only if the fresh entry matches the copy; otherwise the fresh one is used.
 3. **Connections are reused on Linux.** After the first connection, others to the same server share it for up to 5 minutes after the last session closes. `logout` stops new sessions from using them, and an expired or new login never matches an old connection. Open sessions continue. Until then, access removed in Vault does not affect a reused connection. A setting turns reuse off.
 4. **No daemon, plugins or network checks at startup.**
@@ -152,8 +152,8 @@ Windows OpenSSH does not support connection reuse, so every Windows connection i
 ### In Vault
 
 ```text
-secret/velosh/inventory/<environment>              server list, one entry per environment
-secret/velosh/credentials/<environment>/<server>   password or private key
+secret/zapssh/inventory/<environment>              server list, one entry per environment
+secret/zapssh/credentials/<environment>/<server>   password or private key
 ssh/sign/<environment>                                  certificate signing
 ```
 
@@ -174,7 +174,7 @@ Mounts and the prefix are configurable. An inventory entry:
 }
 ```
 
-- **One entry per environment, each with its own policy.** Vault does not filter lists by what a user may read. A UAT-only user can see that `production` exists, but reading it is refused, and `velosh` hides it.
+- **One entry per environment, each with its own policy.** Vault does not filter lists by what a user may read. A UAT-only user can see that `production` exists, but reading it is refused, and `zapssh` hides it.
 - **`role` is the Vault SSH role that signs the certificate.** It defaults to the environment name; a bastion entry names its own, such as `production-bastion`.
 - **Writes use KV v2 check-and-set.** If two people edit at once, the second is told to reload instead of overwriting the first.
 - **The format has a closed set of fields.** Unknown fields are refused, and arbitrary SSH options are not supported, because an option such as `ProxyCommand` would run code on every teammate's computer.
@@ -195,7 +195,7 @@ Mounts and the prefix are configurable. An inventory entry:
 
 ## Access control
 
-Vault decides access. `velosh` contains no permission rules of its own, because a user could bypass them with a modified copy.
+Vault decides access. `zapssh` contains no permission rules of its own, because a user could bypass them with a modified copy.
 
 One Vault SSH role per environment does **not** separate environments by itself. A certificate works on every server that trusts the CA and accepts its principal, so principals must differ per environment.
 
@@ -216,9 +216,9 @@ Bastions use a second role, `production-bastion`, with principal `production-bas
 Policy for production users:
 
 ```hcl
-path "secret/metadata/velosh/inventory/"              { capabilities = ["list"] }
-path "secret/data/velosh/inventory/production"        { capabilities = ["read"] }
-path "secret/data/velosh/credentials/production/*"    { capabilities = ["read"] }
+path "secret/metadata/zapssh/inventory/"              { capabilities = ["list"] }
+path "secret/data/zapssh/inventory/production"        { capabilities = ["read"] }
+path "secret/data/zapssh/credentials/production/*"    { capabilities = ["read"] }
 path "ssh/sign/production"                                 { capabilities = ["update"] }
 path "ssh/sign/production-bastion"                         { capabilities = ["update"] }
 ```
@@ -260,7 +260,7 @@ Only administrators get write access to the inventory. Whoever can edit it can p
 ## Code structure
 
 ```text
-cmd/velosh/            entry point; also acts as the askpass helper
+cmd/zapssh/            entry point; also acts as the askpass helper
 internal/cli/          Cobra commands
 internal/tui/          Bubble Tea screens
 internal/app/          everything the CLI and TUI share:
@@ -298,7 +298,7 @@ Every failure says what happened and what to do next.
 
 | Situation | Message |
 |---|---|
-| Token expired | Your login expired. Run `velosh login`. |
+| Token expired | Your login expired. Run `zapssh login`. |
 | Vault unreachable | Can't reach Vault at `<address>`. Personal servers still work. |
 | Signing refused | Your account isn't allowed to connect to `production`. Ask your Vault administrator. |
 | Server rejects certificate | Vault issued a certificate but `web-01` refused it. Check its trusted CA and principals. |
@@ -360,5 +360,5 @@ Tests ran on Linux with OpenSSH 9.6 and OpenBao 2.7.4, first with a throwaway pr
 
 ## Open questions
 
-1. **Name.** `velosh` had no npm, PyPI, crates.io or Homebrew package, and no SSH tool by that name was found, when checked on 2026-12-25. Search trademarks and domains before launch.
+1. **Name.** `zapssh` had no npm, PyPI, crates.io or Homebrew package, and no SSH tool by that name was found, when checked on 2026-12-25. Search trademarks and domains before launch.
 2. **What if Windows OpenSSH cannot use the in-memory agent or password helper reliably?** Step 1 answers this. The fallback is Go's own SSH library on Windows, at the cost of handling the terminal ourselves.

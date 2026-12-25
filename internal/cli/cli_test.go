@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-// velosh runs one command as a user would, without a Vault.
-func velosh(t *testing.T, args ...string) (string, error) {
+// zapssh runs one command as a user would, without a Vault.
+func zapssh(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	var out bytes.Buffer
 	root := newRoot()
@@ -23,7 +23,7 @@ func velosh(t *testing.T, args ...string) (string, error) {
 
 func TestPersonalServers(t *testing.T) {
 	dir := t.TempDir()
-	t.Setenv("VELOSH_CONFIG", filepath.Join(dir, "config.yaml"))
+	t.Setenv("ZAPSSH_CONFIG", filepath.Join(dir, "config.yaml"))
 	t.Setenv("XDG_CACHE_HOME", dir)
 	t.Setenv("LocalAppData", dir)
 	t.Setenv("XDG_RUNTIME_DIR", "")
@@ -37,16 +37,16 @@ func TestPersonalServers(t *testing.T) {
 		want string // in the output or the error
 		ok   bool
 	}{
-		{"list", "velosh add", false},
+		{"list", "zapssh add", false},
 		{"add nas --host 10.0.0.2 --user admin", "Added personal/nas", true},
 		{"add nas --host 10.0.0.2 --user admin", "already exists", false},
 		{"add -- -x", "not a valid server name", false},
-		{"add uat/x --host h --user u", "velosh login", false},
+		{"add uat/x --host h --user u", "zapssh login", false},
 		{"add pem --host 10.0.0.3 --user u --key-file " + key, "Added personal/pem", true},
 		{"add k --host h --user u --import-key " + key, "not a usable private key", false},
 		{"list", "agent", true},
 		{"edit nas", "say what to change", false},
-		{"edit nas --new-password", "velosh forget", false},
+		{"edit nas --new-password", "zapssh forget", false},
 		{"edit nas --host 10.0.0.9 --port 2200", "Changed personal/nas", true},
 		{"list nas", "10.0.0.9:2200", true},
 		{"edit pem --login password", "Changed", true}, // must drop the key file
@@ -54,12 +54,12 @@ func TestPersonalServers(t *testing.T) {
 		{"remove nas --yes", "Removed personal/nas", true},
 		{"remove nas --yes", "no such server", false},
 	} {
-		out, err := velosh(t, strings.Fields(step.args)...)
+		out, err := zapssh(t, strings.Fields(step.args)...)
 		if err != nil {
 			out += err.Error()
 		}
 		if (err == nil) != step.ok || !strings.Contains(out, step.want) {
-			t.Errorf("velosh %s: ok=%v\n%s", step.args, err == nil, out)
+			t.Errorf("zapssh %s: ok=%v\n%s", step.args, err == nil, out)
 		}
 	}
 }

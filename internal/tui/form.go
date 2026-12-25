@@ -8,7 +8,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
-	"velosh/internal/inventory"
+	"zapssh/internal/inventory"
 )
 
 // field is one line of a form: free text, or a choice if options is set.

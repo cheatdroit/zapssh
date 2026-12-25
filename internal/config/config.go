@@ -28,22 +28,22 @@ type Config struct {
 	Reuse *bool `yaml:"reuse_connections,omitempty"`
 }
 
-// Path is the settings file location. VELOSH_CONFIG overrides it.
+// Path is the settings file location. ZAPSSH_CONFIG overrides it.
 func Path() (string, error) {
-	if p := os.Getenv("VELOSH_CONFIG"); p != "" {
+	if p := os.Getenv("ZAPSSH_CONFIG"); p != "" {
 		return p, nil
 	}
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return "", fmt.Errorf("find the settings folder: %w", err)
 	}
-	return filepath.Join(dir, "velosh", "config.yaml"), nil
+	return filepath.Join(dir, "zapssh", "config.yaml"), nil
 }
 
 // Load reads the settings file, applying defaults and then VAULT_ADDR and
 // VAULT_NAMESPACE. A missing file is not an error.
 func Load() (Config, error) {
-	c := Config{AuthMount: "userpass", KVMount: "secret", SSHMount: "ssh", Prefix: "velosh"}
+	c := Config{AuthMount: "userpass", KVMount: "secret", SSHMount: "ssh", Prefix: "zapssh"}
 	path, err := Path()
 	if err != nil {
 		return c, err
@@ -90,7 +90,7 @@ func WritePrivate(path string, data []byte) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".velosh-*") // mode 0600
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".zapssh-*") // mode 0600
 	if err != nil {
 		return err
 	}

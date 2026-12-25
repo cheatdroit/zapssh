@@ -1,4 +1,4 @@
-# Set up velosh with your Vault
+# Set up zapssh with your Vault
 
 This takes an administrator about 15 minutes. Afterwards a teammate only needs the Vault address and their login.
 
@@ -45,10 +45,10 @@ This policy is for people who connect:
 
 <!-- run: vault -->
 ```bash
-vault policy write velosh-production - <<'HCL'
-path "secret/metadata/velosh/inventory/"           { capabilities = ["list"] }
-path "secret/data/velosh/inventory/production"     { capabilities = ["read"] }
-path "secret/data/velosh/credentials/production/*" { capabilities = ["read"] }
+vault policy write zapssh-production - <<'HCL'
+path "secret/metadata/zapssh/inventory/"           { capabilities = ["list"] }
+path "secret/data/zapssh/inventory/production"     { capabilities = ["read"] }
+path "secret/data/zapssh/credentials/production/*" { capabilities = ["read"] }
 path "ssh/sign/production"                         { capabilities = ["update"] }
 HCL
 ```
@@ -57,10 +57,10 @@ This one is for people who also manage the server list. Give it to few people: w
 
 <!-- run: vault -->
 ```bash
-vault policy write velosh-production-admin - <<'HCL'
-path "secret/data/velosh/inventory/production"         { capabilities = ["create", "read", "update"] }
-path "secret/data/velosh/credentials/production/*"     { capabilities = ["create", "read", "update", "delete"] }
-path "secret/metadata/velosh/credentials/production/*" { capabilities = ["delete"] }
+vault policy write zapssh-production-admin - <<'HCL'
+path "secret/data/zapssh/inventory/production"         { capabilities = ["create", "read", "update"] }
+path "secret/data/zapssh/credentials/production/*"     { capabilities = ["create", "read", "update", "delete"] }
+path "secret/metadata/zapssh/credentials/production/*" { capabilities = ["delete"] }
 HCL
 ```
 
@@ -79,7 +79,7 @@ Create yourself as an administrator, here called `ravi`. The command makes a pas
 ```bash
 PASSWORD=$(openssl rand -base64 18); echo "ravi's password: $PASSWORD"
 printf %s "$PASSWORD" | vault write auth/userpass/users/ravi password=- \
-  token_policies=velosh-production,velosh-production-admin token_ttl=8h token_max_ttl=8h
+  token_policies=zapssh-production,zapssh-production-admin token_ttl=8h token_max_ttl=8h
 ```
 
 And a teammate, `asha`, who may only connect:
@@ -88,7 +88,7 @@ And a teammate, `asha`, who may only connect:
 ```bash
 PASSWORD=$(openssl rand -base64 18); echo "asha's password: $PASSWORD"
 printf %s "$PASSWORD" | vault write auth/userpass/users/asha password=- \
-  token_policies=velosh-production token_ttl=8h token_max_ttl=8h
+  token_policies=zapssh-production token_ttl=8h token_max_ttl=8h
 ```
 
 ## 4. Prepare each server
@@ -100,7 +100,7 @@ Run this **on the server**. Replace the address with your Vault's, and `deploy` 
 curl -fsS https://vault.example.com:8200/v1/ssh/public_key | sudo tee /etc/ssh/vault-ca.pub
 sudo mkdir -p /etc/ssh/auth_principals
 echo production-deploy | sudo tee /etc/ssh/auth_principals/deploy
-printf 'TrustedUserCAKeys /etc/ssh/vault-ca.pub\nAuthorizedPrincipalsFile /etc/ssh/auth_principals/%%u\n' | sudo tee /etc/ssh/sshd_config.d/velosh.conf
+printf 'TrustedUserCAKeys /etc/ssh/vault-ca.pub\nAuthorizedPrincipalsFile /etc/ssh/auth_principals/%%u\n' | sudo tee /etc/ssh/sshd_config.d/zapssh.conf
 sudo chmod 755 /etc/ssh/auth_principals
 sudo chmod 644 /etc/ssh/auth_principals/deploy /etc/ssh/vault-ca.pub
 sudo sshd -t && sudo systemctl reload ssh || sudo systemctl reload sshd
@@ -121,21 +121,21 @@ On your own computer, log in as `ravi`:
 
 <!-- run: ravi -->
 ```bash
-velosh login --address https://vault.example.com:8200 --username ravi
+zapssh login --address https://vault.example.com:8200 --username ravi
 ```
 
 It says that no server list was found. That is right: adding the first server creates it.
 
 <!-- run: ravi -->
 ```bash
-velosh add web-01 --env production --host 203.0.113.10 --user deploy --principal production-deploy --host-key 'ssh-ed25519 AAAA...'
+zapssh add web-01 --env production --host 203.0.113.10 --user deploy --principal production-deploy --host-key 'ssh-ed25519 AAAA...'
 ```
 
 With the host key in the list, nobody has to answer "Are you sure you want to continue connecting?", and nobody can be sent to a fake server.
 
 <!-- run: ravi -->
 ```bash
-velosh connect web-01
+zapssh connect web-01
 ```
 
 ## 6. Tell your team
@@ -144,12 +144,12 @@ Send them three things: the [install command](../README.md#install), the Vault a
 
 <!-- run: asha -->
 ```bash
-velosh login --address https://vault.example.com:8200 --username asha
+zapssh login --address https://vault.example.com:8200 --username asha
 ```
 
 <!-- run: asha -->
 ```bash
-velosh
+zapssh
 ```
 
 ## More
@@ -169,29 +169,29 @@ vault write ssh/roles/production-bastion - <<'JSON'
 JSON
 ```
 
-1. Add `path "ssh/sign/production-bastion" { capabilities = ["update"] }` to the `velosh-production` policy.
+1. Add `path "ssh/sign/production-bastion" { capabilities = ["update"] }` to the `zapssh-production` policy.
 2. Prepare the bastion as in step 4, with `production-bastion` in place of `production-deploy`.
 3. Add it, then name it in the servers behind it:
 
 ```bash
-velosh add gateway --env production --host 203.0.113.9 --user deploy --principal production-bastion --role production-bastion
+zapssh add gateway --env production --host 203.0.113.9 --user deploy --principal production-bastion --role production-bastion
 ```
 
 ```bash
-velosh add db-01 --env production --host 10.0.1.20 --user deploy --principal production-deploy --bastion gateway
+zapssh add db-01 --env production --host 10.0.1.20 --user deploy --principal production-deploy --bastion gateway
 ```
 
 ### Servers that need a password or a private key
 
-These need no step 4. velosh asks for the password and stores it in Vault. People who connect are never asked for it:
+These need no step 4. zapssh asks for the password and stores it in Vault. People who connect are never asked for it:
 
 <!-- run: ravi -->
 ```bash
-velosh add old-01 --env production --host 203.0.113.11 --user root --login vault-password
+zapssh add old-01 --env production --host 203.0.113.11 --user root --login vault-password
 ```
 
 ```bash
-velosh add ec2-01 --env production --host 203.0.113.12 --user ubuntu --login vault-key --import-key ~/.ssh/ec2.pem
+zapssh add ec2-01 --env production --host 203.0.113.12 --user ubuntu --login vault-key --import-key ~/.ssh/ec2.pem
 ```
 
 Anyone allowed to connect can also read that password or key from Vault. Use certificates where you can.
@@ -218,21 +218,21 @@ Sessions that are already open continue until they are closed.
 
 ### Different paths
 
-If your Vault uses other paths, each person sets them in velosh's `config.yaml`, in `~/.config/velosh` on Linux and `%AppData%\velosh` on Windows:
+If your Vault uses other paths, each person sets them in zapssh's `config.yaml`, in `~/.config/zapssh` on Linux and `%AppData%\zapssh` on Windows:
 
 ```yaml
 address: https://vault.example.com:8200
 auth_mount: userpass
 kv_mount: secret
 ssh_mount: ssh
-prefix: velosh
+prefix: zapssh
 ```
 
 ## If it doesn't work
 
 | Message | Likely cause |
 |---|---|
-| `your account may not list servers` | The policy from step 2 isn't on the user, or `secret/metadata/velosh/inventory/` lost its final `/` |
+| `your account may not list servers` | The policy from step 2 isn't on the user, or `secret/metadata/zapssh/inventory/` lost its final `/` |
 | `your account isn't allowed to connect` | `ssh/sign/production` is missing from the policy, or `--principal` isn't in the role's `allowed_users` |
 | `Permission denied (publickey)` | Vault agreed but the server refused. Check step 4: the name in `/etc/ssh/auth_principals/<user>` must equal `--principal`, and only root may be able to change that file. The server's log says why: `sudo journalctl -u ssh` |
 | `Vault has no SSH role` | The role's name differs from the environment's. Name it with `--role` |

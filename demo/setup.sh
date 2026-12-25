@@ -24,7 +24,7 @@ role uat-bastion uat-bastion permit-port-forwarding
 role production production-deploy permit-pty
 
 key() { cut -d' ' -f1,2 "/shared/$1.pub"; }
-bao kv put -mount=secret velosh/inventory/uat - <<JSON
+bao kv put -mount=secret zapssh/inventory/uat - <<JSON
 {"version": 1, "servers": {
   "web-01": {"host": "127.0.0.1", "port": 12201, "user": "deploy", "auth": "certificate",
              "principal": "uat-deploy", "host_key": "$(key web)"},
@@ -36,9 +36,9 @@ bao kv put -mount=secret velosh/inventory/uat - <<JSON
              "host_key": "$(key old)"}
 }}
 JSON
-# The password of the older server. velosh fetches it for each connection.
-bao kv put -mount=secret velosh/credentials/uat/old-01 password=demo-old
-bao kv put -mount=secret velosh/inventory/production - <<JSON
+# The password of the older server. zapssh fetches it for each connection.
+bao kv put -mount=secret zapssh/credentials/uat/old-01 password=demo-old
+bao kv put -mount=secret zapssh/inventory/production - <<JSON
 {"version": 1, "servers": {
   "web-01": {"host": "127.0.0.1", "port": 12201, "user": "deploy", "auth": "certificate",
              "principal": "production-deploy", "host_key": "$(key web)"}
@@ -46,15 +46,15 @@ bao kv put -mount=secret velosh/inventory/production - <<JSON
 JSON
 
 # asha may use uat, and must not be able to use production.
-bao policy write velosh-uat - <<'HCL'
-path "secret/metadata/velosh/inventory/"  { capabilities = ["list"] }
-path "secret/data/velosh/inventory/uat"   { capabilities = ["read"] }
-path "secret/data/velosh/credentials/uat/*" { capabilities = ["read"] }
+bao policy write zapssh-uat - <<'HCL'
+path "secret/metadata/zapssh/inventory/"  { capabilities = ["list"] }
+path "secret/data/zapssh/inventory/uat"   { capabilities = ["read"] }
+path "secret/data/zapssh/credentials/uat/*" { capabilities = ["read"] }
 path "ssh/sign/uat"                       { capabilities = ["update"] }
 path "ssh/sign/uat-bastion"               { capabilities = ["update"] }
 HCL
 bao auth list | grep -q '^userpass/' || bao auth enable userpass
-bao write auth/userpass/users/asha password=demo token_policies=velosh-uat \
+bao write auth/userpass/users/asha password=demo token_policies=zapssh-uat \
   token_ttl=8h token_max_ttl=8h
 
 echo "The demo is ready."

@@ -9,8 +9,8 @@ import (
 
 	"golang.org/x/crypto/ssh"
 
-	"velosh/internal/inventory"
-	"velosh/internal/vault"
+	"zapssh/internal/inventory"
+	"zapssh/internal/vault"
 )
 
 // ErrNeedKeyFile means a login method needs a private key file to store.

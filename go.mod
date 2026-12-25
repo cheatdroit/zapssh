@@ -1,4 +1,4 @@
-module velosh
+module zapssh
 
 go 1.26.0
 

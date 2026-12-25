@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"velosh/internal/vault"
+	"zapssh/internal/vault"
 )
 
 func (w *world) uat() map[string]any {

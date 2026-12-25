@@ -9,7 +9,7 @@ go test ./...
 To try a change against real servers, use the [demo](README.md#try-the-demo).
 
 - [DESIGN.md](DESIGN.md#code-structure) shows where code belongs. In short: the commands and the TUI only collect input and show results; decisions go in `internal/app` or `internal/inventory`.
-- For a new feature, open an issue first. velosh stays small on purpose.
+- For a new feature, open an issue first. zapssh stays small on purpose.
 - Every bug fix comes with a test that fails without it.
 - Commands in [docs/vault-setup.md](docs/vault-setup.md) marked with `<!-- run: ... -->` are run by `scripts/test-guide.sh`.
 - Report security problems as described in [SECURITY.md](SECURITY.md), not in an issue.

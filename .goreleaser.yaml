@@ -1,17 +1,17 @@
 version: 2
-project_name: velosh
+project_name: zapssh
 
 before:
   hooks:
     - sh scripts/prepare-release.sh
 
 builds:
-  - main: ./cmd/velosh
+  - main: ./cmd/zapssh
     env: [CGO_ENABLED=0]
     goos: [linux, windows]
     goarch: [amd64, arm64]
     flags: [-trimpath]
-    ldflags: ["-s -w -X velosh/internal/cli.Version={{ .Version }}"]
+    ldflags: ["-s -w -X zapssh/internal/cli.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
 
 # Names carry no version, so links to the latest release never change.
@@ -27,12 +27,12 @@ archives:
 nfpms:
   - file_name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
     formats: [deb, rpm]
-    maintainer: The velosh authors
+    maintainer: The zapssh authors
     description: Fast SSH for teams that keep access in Vault or OpenBao
     license: Apache-2.0
     contents:
-      - { src: LICENSE, dst: /usr/share/doc/velosh/LICENSE }
-      - { src: build/THIRD_PARTY_LICENSES, dst: /usr/share/doc/velosh/THIRD_PARTY_LICENSES }
+      - { src: LICENSE, dst: /usr/share/doc/zapssh/LICENSE }
+      - { src: build/THIRD_PARTY_LICENSES, dst: /usr/share/doc/zapssh/THIRD_PARTY_LICENSES }
     overrides:
       deb: { dependencies: [openssh-client] }
       rpm: { dependencies: [openssh-clients] }

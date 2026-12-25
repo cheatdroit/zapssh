@@ -24,11 +24,11 @@ func privateDir() (string, error) {
 		if base == "" || len(base) > 70 {
 			continue
 		}
-		if dir, err := os.MkdirTemp(base, "velosh-"); err == nil {
+		if dir, err := os.MkdirTemp(base, "zapssh-"); err == nil {
 			return dir, nil
 		}
 	}
-	return os.MkdirTemp("/tmp", "velosh-")
+	return os.MkdirTemp("/tmp", "zapssh-")
 }
 
 func listen(dir, name string) (net.Listener, string, error) {

@@ -8,12 +8,12 @@ import (
 	"os/signal"
 	"time"
 
-	"velosh/internal/app"
-	"velosh/internal/config"
-	"velosh/internal/inventory"
-	"velosh/internal/sshexec"
-	"velosh/internal/tty"
-	"velosh/internal/vault"
+	"zapssh/internal/app"
+	"zapssh/internal/config"
+	"zapssh/internal/inventory"
+	"zapssh/internal/sshexec"
+	"zapssh/internal/tty"
+	"zapssh/internal/vault"
 )
 
 // status describes the Vault login for the header.
@@ -78,10 +78,10 @@ func (live) connect(ctx context.Context, name string) (app.Outcome, error) {
 	if err != nil || out.Code == 255 {
 		// Going back at once would hide what ssh printed.
 		for _, n := range out.Notes {
-			fmt.Fprintln(os.Stderr, "velosh:", n)
+			fmt.Fprintln(os.Stderr, "zapssh:", n)
 		}
 		if err != nil {
-			fmt.Fprintln(os.Stderr, "velosh:", err)
+			fmt.Fprintln(os.Stderr, "zapssh:", err)
 		}
 		_, _ = tty.Ask("\nPress Enter to go back to the list. ", false)
 	}

@@ -7,10 +7,10 @@ import (
 	"sync"
 	"time"
 
-	"velosh/internal/inventory"
-	"velosh/internal/keychain"
-	"velosh/internal/sshexec"
-	"velosh/internal/tty"
+	"zapssh/internal/inventory"
+	"zapssh/internal/keychain"
+	"zapssh/internal/sshexec"
+	"zapssh/internal/tty"
 )
 
 // passwordTries is how often a rejected personal password is asked for again.
@@ -189,7 +189,7 @@ func (p *passwords) save() {
 		case err != nil:
 			p.notes = append(p.notes, fmt.Sprintf("could not save the password for %s: %v", s.FullName(), err))
 		case lasting:
-			p.notes = append(p.notes, fmt.Sprintf("password for %s saved; you won't be asked again. To delete it: velosh forget %s", s.FullName(), s.FullName()))
+			p.notes = append(p.notes, fmt.Sprintf("password for %s saved; you won't be asked again. To delete it: zapssh forget %s", s.FullName(), s.FullName()))
 		default:
 			p.notes = append(p.notes, fmt.Sprintf("password for %s remembered for 8 hours or until restart, because this system has no keychain", s.FullName()))
 		}

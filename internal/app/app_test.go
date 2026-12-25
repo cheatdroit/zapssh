@@ -23,10 +23,10 @@ import (
 	"github.com/zalando/go-keyring"
 	"golang.org/x/crypto/ssh"
 
-	"velosh/internal/config"
-	"velosh/internal/sshexec"
-	"velosh/internal/tty"
-	"velosh/internal/vault"
+	"zapssh/internal/config"
+	"zapssh/internal/sshexec"
+	"zapssh/internal/tty"
+	"zapssh/internal/vault"
 )
 
 // These tests run the real ssh client against small in-process servers, so
@@ -244,14 +244,14 @@ func (v *fakeVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case path == "auth/token/revoke-self":
 		v.tokenOK.Store(false)
 		w.WriteHeader(204)
-	case strings.TrimSuffix(path, "/") == "secret/metadata/velosh/inventory":
+	case strings.TrimSuffix(path, "/") == "secret/metadata/zapssh/inventory":
 		keys := []string{}
 		for k := range v.inventory {
 			keys = append(keys, k)
 		}
 		reply(200, map[string]any{"data": map[string]any{"keys": keys}})
-	case strings.HasPrefix(path, "secret/data/velosh/inventory/"):
-		inv, ok := v.inventory[strings.TrimPrefix(path, "secret/data/velosh/inventory/")]
+	case strings.HasPrefix(path, "secret/data/zapssh/inventory/"):
+		inv, ok := v.inventory[strings.TrimPrefix(path, "secret/data/zapssh/inventory/")]
 		if !ok || inv == nil {
 			deny(403, "permission denied")
 			return
@@ -262,13 +262,13 @@ func (v *fakeVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			v.version++
-			v.inventory[strings.TrimPrefix(path, "secret/data/velosh/inventory/")] = body["data"]
+			v.inventory[strings.TrimPrefix(path, "secret/data/zapssh/inventory/")] = body["data"]
 			reply(200, map[string]any{})
 			return
 		}
 		reply(200, map[string]any{"data": map[string]any{"data": inv, "metadata": map[string]any{"version": v.version}}})
-	case strings.HasPrefix(path, "secret/data/velosh/credentials/"):
-		name := strings.TrimPrefix(path, "secret/data/velosh/credentials/")
+	case strings.HasPrefix(path, "secret/data/zapssh/credentials/"):
+		name := strings.TrimPrefix(path, "secret/data/zapssh/credentials/")
 		switch r.Method {
 		case http.MethodGet:
 			if c, ok := v.creds[name]; ok {
@@ -324,7 +324,7 @@ func setup(t *testing.T) *world {
 	for _, v := range []string{"VAULT_ADDR", "VAULT_TOKEN", "VAULT_NAMESPACE"} {
 		t.Setenv(v, "")
 	}
-	t.Setenv("VELOSH_CONFIG", filepath.Join(t.TempDir(), "sub", "config.yaml"))
+	t.Setenv("ZAPSSH_CONFIG", filepath.Join(t.TempDir(), "sub", "config.yaml"))
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache) // Linux
 	t.Setenv("LocalAppData", cache)   // Windows
@@ -479,7 +479,7 @@ func TestLogin(t *testing.T) {
 		t.Errorf("wrong password: %v", err)
 	}
 	a := w.login(t)
-	// The server offered 32 hours; velosh must still stop at 8.
+	// The server offered 32 hours; zapssh must still stop at 8.
 	if d := time.Until(a.Session.Expires); d > vault.MaxSession || d < vault.MaxSession-time.Minute {
 		t.Errorf("session lasts %v", d)
 	}

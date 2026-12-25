@@ -8,7 +8,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
-	"velosh/internal/app"
+	"zapssh/internal/app"
 )
 
 // Only the terminal's own 16 colours are used, so it follows the user's theme.
@@ -41,7 +41,7 @@ func (m *model) View() tea.View {
 	}
 	v := tea.NewView(strings.Join(lines, "\n"))
 	v.AltScreen = true
-	v.WindowTitle = "velosh"
+	v.WindowTitle = "zapssh"
 	if cursor != nil && cursor.X < m.width && cursor.Y < len(lines) {
 		v.Cursor = cursor
 	}
@@ -49,7 +49,7 @@ func (m *model) View() tea.View {
 }
 
 func (m *model) header() string {
-	left, right := "velosh", m.status.String()
+	left, right := "zapssh", m.status.String()
 	if m.loading {
 		right = "refreshing · " + right
 	}

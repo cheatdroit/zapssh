@@ -26,7 +26,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 
-	"velosh/internal/inventory"
+	"zapssh/internal/inventory"
 )
 
 // Key is a private key held in memory, with a certificate if it has one.
@@ -396,9 +396,9 @@ func configPath(p string) string {
 	return `"` + strings.ReplaceAll(filepath.ToSlash(p), "%", "%%") + `"`
 }
 
-// FindSSH locates the OpenSSH client. VELOSH_SSH overrides it.
+// FindSSH locates the OpenSSH client. ZAPSSH_SSH overrides it.
 func FindSSH() (string, error) {
-	if p := os.Getenv("VELOSH_SSH"); p != "" {
+	if p := os.Getenv("ZAPSSH_SSH"); p != "" {
 		return exec.LookPath(p)
 	}
 	if runtime.GOOS == "windows" {

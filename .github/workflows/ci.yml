@@ -40,17 +40,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with: { go-version-file: go.mod }
-      - run: go build ./cmd/velosh
+      - run: go build ./cmd/zapssh
       - run: docker compose -f demo/compose.yaml up -d --build
       - name: Connect with a certificate, through the bastion and with a password, and be refused
         run: |
           timeout 60 sh -c 'until docker compose -f demo/compose.yaml logs setup | grep -q "demo is ready"; do sleep 1; done'
-          echo demo | ./velosh login --address http://127.0.0.1:18200 -u asha
-          test "$(./velosh connect web-01 -- hostname)" = web
-          test "$(./velosh connect db-01 -- hostname)" = db
-          test "$(./velosh connect old-01 -- hostname)" = old
-          if ./velosh connect production/web-01 -- hostname; then exit 1; fi
-          ./velosh logout
+          echo demo | ./zapssh login --address http://127.0.0.1:18200 -u asha
+          test "$(./zapssh connect web-01 -- hostname)" = web
+          test "$(./zapssh connect db-01 -- hostname)" = db
+          test "$(./zapssh connect old-01 -- hostname)" = old
+          if ./zapssh connect production/web-01 -- hostname; then exit 1; fi
+          ./zapssh logout
       - name: Follow the setup guide, with OpenBao and with Vault
         run: |
           bash scripts/test-guide.sh openbao/openbao:2.7.4
@@ -71,7 +71,7 @@ jobs:
         with:
           name: dist
           path: |
-            dist/velosh_*
+            dist/zapssh_*
             dist/checksums.txt
             dist/install.*
             !dist/*/
@@ -84,7 +84,7 @@ jobs:
       matrix: { os: [ubuntu-latest, windows-latest] }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
-    env: { VELOSH_DOWNLOAD: "http://127.0.0.1:8765" }
+    env: { ZAPSSH_DOWNLOAD: "http://127.0.0.1:8765" }
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with: { name: dist, path: dist }
@@ -92,9 +92,9 @@ jobs:
         run: |
           python3 -m http.server 8765 --bind 127.0.0.1 --directory dist & sleep 2
           sh dist/install.sh
-          ~/.local/bin/velosh --version
-          sudo apt-get install -y ./dist/velosh_linux_amd64.deb
-          /usr/bin/velosh --version
+          ~/.local/bin/zapssh --version
+          sudo apt-get install -y ./dist/zapssh_linux_amd64.deb
+          /usr/bin/zapssh --version
       # Windows PowerShell 5.1, because that is what Windows comes with.
       - if: runner.os == 'Windows'
         shell: powershell
@@ -103,8 +103,8 @@ jobs:
           Start-Process python -ArgumentList '-m','http.server','8765','--bind','127.0.0.1','--directory','dist' -WindowStyle Hidden
           Start-Sleep 3
           Get-Content -Raw dist/install.ps1 | Invoke-Expression
-          velosh --version
+          zapssh --version
           if ($LASTEXITCODE) { exit 1 }
           Get-Content -Raw dist/install.ps1 | Invoke-Expression
           $path = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
-          if (@($path -split ';' | Where-Object { $_ -like '*\Programs\velosh' }).Count -ne 1) { throw "PATH: $path" }
+          if (@($path -split ';' | Where-Object { $_ -like '*\Programs\zapssh' }).Count -ne 1) { throw "PATH: $path" }

@@ -9,16 +9,16 @@ import (
 	"os"
 	"time"
 
-	"velosh/internal/config"
-	"velosh/internal/keychain"
-	"velosh/internal/tty"
-	"velosh/internal/vault"
+	"zapssh/internal/config"
+	"zapssh/internal/keychain"
+	"zapssh/internal/tty"
+	"zapssh/internal/vault"
 )
 
 // Errors shown to the user as they are.
 var (
-	ErrNotLoggedIn = errors.New("you are not logged in; run: velosh login")
-	ErrExpired     = errors.New("your login expired; run: velosh login")
+	ErrNotLoggedIn = errors.New("you are not logged in; run: zapssh login")
+	ErrExpired     = errors.New("your login expired; run: zapssh login")
 )
 
 // App is one invocation's state.

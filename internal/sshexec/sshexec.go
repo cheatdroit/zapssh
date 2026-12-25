@@ -290,9 +290,10 @@ func runSSH(ctx context.Context, cmd *exec.Cmd, o Options, stop <-chan struct{})
 		if endedByCtrlC(ee.ProcessState) {
 			interrupted.Store(true)
 		}
-		if res.Code = ee.ExitCode(); res.Code < 0 || killed.Load() {
-			// Ended by a signal or by us. Windows reports the latter as 1,
-			// which would look like a remote command's exit code.
+		if res.Code = ee.ExitCode(); res.Code < 0 || killed.Load() || interrupted.Load() && endedByCtrlC(ee.ProcessState) {
+			// Ended by a signal or by us. Windows reports these as ordinary
+			// numbers, which would look like a remote command's exit code and
+			// so like a successful login.
 			res.Code = 255
 		}
 	}

@@ -47,14 +47,20 @@ func (p *typist) Ask(prompt string, hide bool) (string, error) {
 
 func (p *typist) screen() string { return strings.TrimSpace(strings.Join(p.Lines(nil), "\n")) }
 
-// typeAt types a line once the screen shows want.
-func (p *typist) typeAt(want, line string) {
-	for range 3000 {
+func (p *typist) await(want string) bool {
+	for range 2000 {
 		if strings.Contains(p.screen(), want) {
-			p.Paste(line + "\n")
-			return
+			return true
 		}
 		time.Sleep(5 * time.Millisecond)
+	}
+	return false
+}
+
+// typeAt types a line once the screen shows want.
+func (p *typist) typeAt(want, line string) {
+	if p.await(want) {
+		p.Paste(line + "\n")
 	}
 }
 
@@ -65,7 +71,7 @@ func TestConnectInPane(t *testing.T) {
 	a := open(t)
 	s := w.personal("nas", w.web, "")
 	add(t, a, s, nil)
-	connect := func(command []string, answers ...string) (*typist, Outcome, error) {
+	connect := func(exit bool, answers ...string) (*typist, Outcome, error) {
 		t.Helper()
 		p := &typist{Pane: pane.New(80, 24, func() {}), answers: answers}
 		defer p.Close()
@@ -75,44 +81,47 @@ func TestConnectInPane(t *testing.T) {
 		}
 		done := make(chan result, 1)
 		go func() {
-			out, err := open(t).Connect(t.Context(), "nas", sshexec.Options{Command: command, Terminal: p})
+			out, err := open(t).Connect(t.Context(), "nas", sshexec.Options{Terminal: p})
 			done <- result{out, err}
 		}()
-		if command == nil {
-			go func() {
-				p.typeAt("$", "hello")
+		go func() {
+			p.typeAt("$", "hello")
+			if exit {
 				p.typeAt("ran: hello", "exit")
-			}()
-		}
-		start := time.Now()
+			} else if p.await("ran: hello") {
+				p.Close()
+			}
+		}()
 		select {
 		case r := <-done:
-			t.Logf("%v ended after %v", command, time.Since(start).Round(time.Millisecond))
 			return p, r.out, r.err
 		case <-time.After(15 * time.Second):
-			t.Errorf("%v did not end, %d sessions on the server:\n%s", command, w.web.sessions.Load(), p.screen())
+			t.Errorf("did not end, %d sessions on the server:\n%s", w.web.sessions.Load(), p.screen())
 			p.Close()
 			r := <-done
 			return p, r.out, r.err
 		}
 	}
 
-	if _, _, err := connect(nil, "^C"); err == nil {
+	if _, _, err := connect(true, "^C"); err == nil {
 		t.Error("Ctrl+C at the password did not stop the connection")
 	}
-	p, out, err := connect(nil, "typo", "s3cret")
+	p, out, err := connect(true, "typo", "s3cret")
 	if err != nil || out.Code != 3 || p.runs != 2 || !strings.Contains(p.screen(), "logout") || strings.Contains(p.screen(), "s3cret") {
 		t.Errorf("code %d, %d runs, %v\n%s", out.Code, p.runs, err, p.screen())
 	}
 	if pw, _ := keychain.Get(passwordKey(s)); pw != "s3cret" {
 		t.Errorf("saved %q", pw)
 	}
-	for range 5 {
-		for _, command := range [][]string{nil, {"exit", "3"}} {
-			p, out, err = connect(command) // nothing to answer now
-			if err != nil || out.Code != 3 || p.runs != 1 {
-				t.Errorf("%v: code %d, %d runs, %v\n%s", command, out.Code, p.runs, err, p.screen())
-			}
+	for range 8 {
+		p, out, err = connect(true) // nothing to answer now
+		if err != nil || out.Code != 3 || p.runs != 1 {
+			t.Errorf("code %d, %d runs, %v\n%s", out.Code, p.runs, err, p.screen())
 		}
+	}
+
+	// Closing the tab must not look like a login that worked and ended.
+	if _, out, _ = connect(false); out.Code != 255 {
+		t.Errorf("code %d after closing the pane", out.Code)
 	}
 }

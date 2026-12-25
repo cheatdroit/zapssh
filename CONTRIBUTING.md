@@ -1,0 +1,21 @@
+# Contributing
+
+You need Go, OpenSSH and, for the demo, Docker. The tests start their own SSH servers and a pretend Vault:
+
+```bash
+go test ./...
+```
+
+To try a change against real servers, use the [demo](README.md#try-the-demo).
+
+- [DESIGN.md](DESIGN.md#code-structure) shows where code belongs. In short: the commands and the TUI only collect input and show results; decisions go in `internal/app` or `internal/inventory`.
+- For a new feature, open an issue first. velosh stays small on purpose.
+- Every bug fix comes with a test that fails without it.
+- Commands in [docs/vault-setup.md](docs/vault-setup.md) marked with `<!-- run: ... -->` are run by `scripts/test-guide.sh`.
+- Report security problems as described in [SECURITY.md](SECURITY.md), not in an issue.
+
+## Making a release
+
+1. Push a tag such as `v0.1.0`. A tag such as `v0.1.0-rc.1` makes a test version that "latest" links skip.
+2. GitHub runs every test on Linux and Windows, then builds a draft release.
+3. Check the draft and press **Publish**. The install commands use the new version from that moment.

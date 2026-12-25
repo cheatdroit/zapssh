@@ -1,0 +1,50 @@
+version: 2
+project_name: velosh
+
+before:
+  hooks:
+    - sh scripts/prepare-release.sh
+
+builds:
+  - main: ./cmd/velosh
+    env: [CGO_ENABLED=0]
+    goos: [linux, windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath]
+    ldflags: ["-s -w -X velosh/internal/cli.Version={{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+
+# Names carry no version, so links to the latest release never change.
+archives:
+  - name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides: [{ goos: windows, formats: [zip] }]
+    files:
+      - LICENSE
+      - README.md
+      - { src: build/THIRD_PARTY_LICENSES, strip_parent: true }
+
+nfpms:
+  - file_name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+    formats: [deb, rpm]
+    maintainer: The velosh authors
+    description: Fast SSH for teams that keep access in Vault or OpenBao
+    license: Apache-2.0
+    contents:
+      - { src: LICENSE, dst: /usr/share/doc/velosh/LICENSE }
+      - { src: build/THIRD_PARTY_LICENSES, dst: /usr/share/doc/velosh/THIRD_PARTY_LICENSES }
+    overrides:
+      deb: { dependencies: [openssh-client] }
+      rpm: { dependencies: [openssh-clients] }
+
+checksum:
+  name_template: checksums.txt
+  extra_files: [{ glob: build/install.* }]
+
+release:
+  draft: true # a person checks it and presses Publish
+  prerelease: auto
+  extra_files: [{ glob: build/install.* }]
+
+changelog:
+  use: github-native

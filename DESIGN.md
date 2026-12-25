@@ -1,6 +1,6 @@
 # velosh: v0.1 design
 
-Status: draft for review, 2026-12-25. `velosh` is a working name.
+Status: implemented on Linux, 2026-12-25; not yet run on Windows. `velosh` is a working name.
 
 ## Summary
 
@@ -226,7 +226,7 @@ path "ssh/sign/production-bastion"                         { capabilities = ["up
 User with an 8-hour login:
 
 ```bash
-vault write auth/userpass/users/asha password=- token_policies=production token_ttl=8h token_max_ttl=8h
+printf %s "$PASSWORD" | vault write auth/userpass/users/asha password=- token_policies=production token_ttl=8h token_max_ttl=8h
 ```
 
 On each production server, `sshd_config`:
@@ -321,6 +321,8 @@ Step 1 is written and passes on Linux. It is not done until the same tests pass 
 Steps 2 and 3 are written and pass on Linux, with the same condition for Windows.
 
 Step 4 is written and passes on Linux. Its form uses the Bubbles text input directly instead of Huh, so that every key's meaning inside a field is ours to decide.
+
+Step 5 is prepared: installers, packages, the setup guide and the security policy. CI runs the installers on both systems and follows the setup guide command by command, on OpenBao and Vault. Still open: the first run on Windows, and the five-minute test with someone new. winget and Scoop come after the first release, because both need a published one.
 
 | Step | Result | Done when |
 |---|---|---|

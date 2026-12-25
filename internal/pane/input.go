@@ -103,7 +103,9 @@ func (p *Pane) Key(k uv.KeyPressEvent) {
 // Paste passes on pasted text.
 func (p *Pane) Paste(text string) {
 	p.emu.SetScrollOffset(0)
-	text = strings.ReplaceAll(text, "\r\n", "\n")
+	// An escape code in the text could pretend that the paste has ended, and
+	// make the shell run what follows.
+	text = strings.NewReplacer("\x1b", "", "\u009b", "", "\r\n", "\n").Replace(text)
 	line, _, _ := strings.Cut(text, "\n")
 	if !p.edit(func(t []rune) []rune { return append(t, printable(line)...) }) {
 		// As in other terminals, a line break is sent as Enter.

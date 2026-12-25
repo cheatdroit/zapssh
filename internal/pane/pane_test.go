@@ -233,6 +233,32 @@ func TestMouseAndMarking(t *testing.T) {
 	}
 }
 
+func TestPasteCannotEndItself(t *testing.T) {
+	p := New(20, 4, func() {})
+	defer p.Close()
+	q := newQueue()
+	p.proc = &process{input: q, dev: nowhere{}}
+	_, _ = p.emu.Write([]byte("\x1b[?2004h"))
+	p.Paste("a\r\nb\x1b[201~rm\n")
+	want := "\x1b[200~a\rb[201~rm\r\x1b[201~"
+	var got string
+	for end := time.Now().Add(5 * time.Second); len(got) < len(want) && time.Now().Before(end); time.Sleep(time.Millisecond) {
+		q.mu.Lock()
+		got = string(q.data)
+		q.mu.Unlock()
+	}
+	if got != want {
+		t.Errorf("sent %q", got)
+	}
+}
+
+type nowhere struct{}
+
+func (nowhere) Read([]byte) (int, error)    { return 0, nil }
+func (nowhere) Write(b []byte) (int, error) { return len(b), nil }
+func (nowhere) Resize(int, int) error       { return nil }
+func (nowhere) Close() error                { return nil }
+
 func BenchmarkLines(b *testing.B) {
 	p := New(160, 50, func() {})
 	defer p.Close()

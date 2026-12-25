@@ -132,6 +132,30 @@ func startSSH(t *testing.T, ca ssh.PublicKey, principal string) *sshServer {
 	return srv
 }
 
+// shell repeats what is typed until a line says exit, which ends it with 3.
+func shell(ch ssh.Channel) {
+	defer ch.Close()
+	fmt.Fprint(ch, "$ ")
+	var line []byte
+	for b := make([]byte, 1); ; {
+		if _, err := ch.Read(b); err != nil {
+			return
+		}
+		if b[0] != '\r' {
+			line = append(line, b[0])
+			_, _ = ch.Write(b)
+			continue
+		}
+		if string(line) == "exit" {
+			fmt.Fprint(ch, "\r\nlogout\r\n")
+			_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Code uint32 }{3}))
+			return
+		}
+		fmt.Fprintf(ch, "\r\nran: %s\r\n$ ", line)
+		line = nil
+	}
+}
+
 func (srv *sshServer) serve(c net.Conn, cfg *ssh.ServerConfig) {
 	conn, chans, reqs, err := ssh.NewServerConn(c, cfg)
 	if err != nil {
@@ -150,6 +174,16 @@ func (srv *sshServer) serve(c net.Conn, cfg *ssh.ServerConfig) {
 			}
 			go func() {
 				for r := range creqs {
+					if r.Type == "pty-req" || r.Type == "window-change" {
+						r.Reply(true, nil)
+						continue
+					}
+					if r.Type == "shell" {
+						srv.sessions.Add(1)
+						r.Reply(true, nil)
+						go shell(ch)
+						continue
+					}
 					if r.Type != "exec" {
 						r.Reply(false, nil)
 						continue

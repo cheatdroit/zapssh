@@ -45,6 +45,19 @@ func (p *typist) Ask(prompt string, hide bool) (string, error) {
 	return p.Pane.Ask(prompt, hide)
 }
 
+func (p *typist) screen() string { return strings.TrimSpace(strings.Join(p.Lines(nil), "\n")) }
+
+// typeAt types a line once the screen shows want.
+func (p *typist) typeAt(want, line string) {
+	for range 3000 {
+		if strings.Contains(p.screen(), want) {
+			p.Paste(line + "\n")
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 // The TUI's way of connecting: ssh runs in a pane and passwords are typed there.
 func TestConnectInPane(t *testing.T) {
 	w := setup(t)
@@ -52,26 +65,54 @@ func TestConnectInPane(t *testing.T) {
 	a := open(t)
 	s := w.personal("nas", w.web, "")
 	add(t, a, s, nil)
-	connect := func(answers ...string) (*typist, Outcome, error) {
+	connect := func(command []string, answers ...string) (*typist, Outcome, error) {
+		t.Helper()
 		p := &typist{Pane: pane.New(80, 24, func() {}), answers: answers}
 		defer p.Close()
-		out, err := open(t).Connect(t.Context(), "nas", sshexec.Options{Command: []string{"exit", "3"}, Terminal: p})
-		return p, out, err
+		type result struct {
+			out Outcome
+			err error
+		}
+		done := make(chan result, 1)
+		go func() {
+			out, err := open(t).Connect(t.Context(), "nas", sshexec.Options{Command: command, Terminal: p})
+			done <- result{out, err}
+		}()
+		if command == nil {
+			go func() {
+				p.typeAt("$", "hello")
+				p.typeAt("ran: hello", "exit")
+			}()
+		}
+		start := time.Now()
+		select {
+		case r := <-done:
+			t.Logf("%v ended after %v", command, time.Since(start).Round(time.Millisecond))
+			return p, r.out, r.err
+		case <-time.After(15 * time.Second):
+			t.Errorf("%v did not end, %d sessions on the server:\n%s", command, w.web.sessions.Load(), p.screen())
+			p.Close()
+			r := <-done
+			return p, r.out, r.err
+		}
 	}
-	screen := func(p *typist) string { return strings.Join(p.Lines(nil), "\n") }
 
-	if _, _, err := connect("^C"); err == nil {
+	if _, _, err := connect(nil, "^C"); err == nil {
 		t.Error("Ctrl+C at the password did not stop the connection")
 	}
-	p, out, err := connect("typo", "s3cret")
-	if err != nil || out.Code != 3 || p.runs != 2 || !strings.Contains(screen(p), "ran: exit 3") || strings.Contains(screen(p), "s3cret") {
-		t.Errorf("code %d, %d runs, %v\n%s", out.Code, p.runs, err, screen(p))
+	p, out, err := connect(nil, "typo", "s3cret")
+	if err != nil || out.Code != 3 || p.runs != 2 || !strings.Contains(p.screen(), "logout") || strings.Contains(p.screen(), "s3cret") {
+		t.Errorf("code %d, %d runs, %v\n%s", out.Code, p.runs, err, p.screen())
 	}
 	if pw, _ := keychain.Get(passwordKey(s)); pw != "s3cret" {
 		t.Errorf("saved %q", pw)
 	}
-	p, out, err = connect() // nothing to answer now
-	if err != nil || out.Code != 3 || p.runs != 1 {
-		t.Errorf("code %d, %d runs, %v\n%s", out.Code, p.runs, err, screen(p))
+	for range 5 {
+		for _, command := range [][]string{nil, {"exit", "3"}} {
+			p, out, err = connect(command) // nothing to answer now
+			if err != nil || out.Code != 3 || p.runs != 1 {
+				t.Errorf("%v: code %d, %d runs, %v\n%s", command, out.Code, p.runs, err, p.screen())
+			}
+		}
 	}
 }

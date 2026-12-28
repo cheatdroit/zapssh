@@ -276,8 +276,9 @@ func (t *terminal) finish(a answer) {
 	t.answer = nil
 	t.mu.Unlock()
 	if c != nil {
-		c <- a
+		// First, or it could take away the question that follows.
 		t.message(toPane{AskDone: true})
+		c <- a
 	}
 }
 

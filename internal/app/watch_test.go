@@ -20,7 +20,7 @@ func TestWatch(t *testing.T) {
 		ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 		defer cancel()
 		err = Live{}.Watch(ctx, name, func(s monitor.Stats) {
-			if looks++; s.CPU != 50 {
+			if looks++; s.CPU != 50 || s.Users == nil || s.Disks == nil {
 				t.Errorf("%+v", s)
 			}
 			cancel()

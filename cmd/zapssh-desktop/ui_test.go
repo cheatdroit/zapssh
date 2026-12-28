@@ -26,7 +26,7 @@ func TestUI(t *testing.T) {
 	p := open(t, "127.0.0.1:9333")
 	server := sshtest.Start(t, nil, "")
 	server.Password.Store("right")
-	server.Report.Store("=host\nuitest\n=cpu\ncpu 1 0 0 3 0\n=uptime\n1\n=end\n=cpu\ncpu 2 0 0 6 0\n=uptime\n2\n=end\n")
+	server.Report.Store("=host\nuitest\n=cpu\ncpu 1 0 0 3 0\n=uptime\n1\n=end\n=cpu\ncpu 2 0 0 6 0\n=memory\nMemTotal: 4000000 kB\nMemAvailable: 3000000 kB\n=uptime\n2\n=end\n")
 
 	p.await("the page", `document.querySelector('.empty h1')?.textContent === 'Add your first server'`)
 	p.picture("1-start")

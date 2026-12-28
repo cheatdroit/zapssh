@@ -120,7 +120,7 @@ func parse(r io.Reader, show func(Stats)) {
 	in := bufio.NewScanner(r)
 	in.Buffer(nil, maxLine)
 	var last counters
-	var s Stats
+	s := Stats{Users: []User{}, Disks: []Disk{}} // never null for the page
 	part, lines := "", map[string][]string{}
 	count := 0
 	for in.Scan() {

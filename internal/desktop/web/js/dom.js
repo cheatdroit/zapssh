@@ -38,6 +38,13 @@ const paths = {
   password: 'M3 8h18v8H3zM7 12h.01M12 12h.01M17 12h.01',
   play: 'M7 5l12 7-12 7z',
   refresh: 'M20 11a8 8 0 1 0-2 6M20 5v6h-6',
+  chip: 'M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4',
+  memory: 'M3 7h18v9H3zM7 16v3M12 16v3M17 16v3M8 10v3M12 10v3M16 10v3',
+  up: 'M12 20V8M6 13l6-6 6 6M5 4h14',
+  download: 'M12 4v12M6 11l6 6 6-6M5 20h14',
+  clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 3',
+  user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 21c0-4 3.5-6 8-6s8 2 8 6',
+  disk: 'M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0',
   sidebar: 'M3 4h18v16H3zM9 4v16',
 };
 

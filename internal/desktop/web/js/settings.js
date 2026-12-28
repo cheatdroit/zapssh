@@ -27,6 +27,8 @@ export function showSettings() {
   return dialog('Settings', [
     h('fieldset', {}, h('legend', {}, 'Theme'), choose('theme', ['system', 'light', 'dark'], title)),
     h('fieldset', {}, h('legend', {}, 'Terminal text size'), choose('fontSize', sizes.filter((n) => n < 20))),
+    h('fieldset', {}, h('legend', {}, 'Show how busy the server is'), choose('monitor', [true, false], (on) => on ? 'On' : 'Off'),
+      h('p', { class: 'dim' }, 'Needs a Linux server. zapssh opens a second connection to it for this.')),
     h('fieldset', {}, h('legend', {}, 'Shortcuts'), h('dl', { class: 'keys' }, keys.map(([k, what]) => [h('dt', {}, h('kbd', {}, k)), h('dd', {}, what)]))),
     h('p', { class: 'dim' }, 'In a session, marking text copies it and the right mouse button pastes. Ctrl+click opens a link.'),
     h('div', { class: 'row end' }, h('span', { class: 'dim', style: 'flex: 1' }, `zapssh ${state.version}`), h('button', { class: 'btn main', autofocus: true }, 'Done')),

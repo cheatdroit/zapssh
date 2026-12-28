@@ -112,7 +112,15 @@ kbd { font: inherit; font-size: 12px; border: 1px solid var(--line); border-radi
 
 #foot { grid-area: foot; background: var(--top); border-top: 1px solid var(--line); display: flex; align-items: center; gap: 16px; padding: 0 14px; font-size: 13px; color: var(--dim); white-space: nowrap; overflow: hidden; }
 #foot .warn { color: var(--red); font-weight: 600; }
-#foot :last-child:not(:first-child) { margin-left: auto; }
+#foot.load { gap: 0; padding: 0; color: var(--ink); overflow-x: auto; scrollbar-width: none; font-variant-numeric: tabular-nums; }
+#foot.load > * { flex: none; height: 100%; }
+#foot.load > span { display: flex; align-items: center; gap: 6px; padding: 0 12px; border-right: 1px solid var(--line); }
+#foot.load svg:not(.chart) { width: 15px; height: 15px; color: var(--c); }
+#foot .cpu { min-width: 74px; }
+#foot .net { min-width: 112px; }
+#foot .chart { width: 80px; padding: 3px 0 0; border-right: 1px solid var(--line); fill: var(--green); stroke: none; }
+#foot .raised { color: var(--amber); font-weight: 600; }
+#foot .high { color: var(--red); font-weight: 600; }
 
 .btn { height: 36px; padding: 0 16px; border: 1px solid var(--line); background: var(--top); font-weight: 600; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; flex: none; }
 .btn:hover { background: var(--hover); }

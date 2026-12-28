@@ -27,6 +27,19 @@ export function openLink(url) {
 export const onCloseAsked = (f) => Events.On('close-asked', f);
 export const closeWindow = () => Events.Emit('close-now');
 
+// Monitor watches how busy a server is.
+export class Monitor {
+  constructor(server, show, ended) {
+    this.stream = new Stream('monitor');
+    this.stream.binaryType = 'arraybuffer';
+    this.stream.onopen = () => this.stream.send(encoder.encode(server));
+    this.stream.onmessage = (e) => show(JSON.parse(decoder.decode(e.data)));
+    this.stream.onclose = ended;
+  }
+
+  close() { this.stream.close(); }
+}
+
 const text = 0, message = 1; // see session.go
 const encoder = new TextEncoder(), decoder = new TextDecoder();
 

@@ -26,6 +26,7 @@ func TestUI(t *testing.T) {
 	p := open(t, "127.0.0.1:9333")
 	server := sshtest.Start(t, nil, "")
 	server.Password.Store("right")
+	server.Report.Store("=host\nuitest\n=cpu\ncpu 1 0 0 3 0\n=uptime\n1\n=end\n=cpu\ncpu 2 0 0 6 0\n=uptime\n2\n=end\n")
 
 	p.await("the page", `document.querySelector('.empty h1')?.textContent === 'Add your first server'`)
 	p.picture("1-start")
@@ -54,6 +55,9 @@ func TestUI(t *testing.T) {
 	time.Sleep(500 * time.Millisecond) // to be drawn
 	p.picture("3-session")
 
+	p.await("how busy the server is", `document.querySelector('#foot').textContent.includes('uitest25%')`)
+	p.picture("4-monitor")
+
 	// Its password is saved now, so a second session asks nothing.
 	p.do(`document.querySelector('[title^="Split side by side"]').click()`)
 	p.await("a second session", `document.querySelectorAll('.pane').length === 2 && !document.querySelector('.notice') && document.querySelector('.tab i.ready')`)
@@ -62,10 +66,10 @@ func TestUI(t *testing.T) {
 	p.press("Enter")
 	server.Await(t, "hello from the second")
 	time.Sleep(500 * time.Millisecond)
-	p.picture("4-split")
-	want := int32(3) // a wrong one, the right one, and the saved one
+	p.picture("5-split")
+	want := int32(4) // a wrong one, the right one, and the saved one twice: for the line below and the second session
 	if runtime.GOOS == "linux" {
-		want = 2 // the second session uses the connection of the first
+		want = 2 // the others use the connection of the first
 	}
 	if n := server.Tries.Load(); n != want {
 		t.Errorf("%d passwords were tried, want %d", n, want)

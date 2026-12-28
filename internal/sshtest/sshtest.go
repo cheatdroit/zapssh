@@ -43,6 +43,7 @@ type Server struct {
 	Keyboard atomic.Bool  // ask for it with keyboard-interactive instead
 	Both     atomic.Bool  // or offer both ways, like many real servers
 	Key      ssh.PublicKey
+	Report   atomic.Value // string; printed by "exec sh -s", which then waits
 	Tries    atomic.Int32
 	Logins   atomic.Int32
 
@@ -193,6 +194,10 @@ func (srv *Server) serve(c net.Conn, cfg *ssh.ServerConfig) {
 					r.Reply(true, nil)
 					var p struct{ Command string }
 					_ = ssh.Unmarshal(r.Payload, &p)
+					if report, _ := srv.Report.Load().(string); report != "" && p.Command == "exec sh -s" {
+						fmt.Fprint(ch, report)
+						continue
+					}
 					fmt.Fprint(ch, "ran: "+p.Command)
 					var code uint32
 					if n, err := strconv.Atoi(strings.TrimPrefix(p.Command, "exit ")); err == nil {

@@ -1,6 +1,7 @@
 // Starts the page and handles what belongs to the whole window.
 import { backend, closeWindow, onCloseAsked } from './backend.js';
 import { $, confirm, h, icon, iconButton } from './dom.js';
+import * as foot from './foot.js';
 import { search } from './search.js';
 import * as servers from './servers.js';
 import { showSettings, sizes } from './settings.js';
@@ -36,6 +37,7 @@ matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => tabs
 
 servers.start();
 tabs.start({ search, addServer: () => servers.edit() });
+foot.start();
 changed();
 servers.refresh();
 

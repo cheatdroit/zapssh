@@ -89,6 +89,7 @@ There is no online/offline indicator. It would mean probing every server, which 
 - **Wails v3** shows the page with the web view of the system, so the program stays small and needs no browser of its own. **xterm.js** is the terminal.
 - **The page is plain JavaScript modules**, without a build step, frameworks or npm. It only collects input and shows results; `internal/app` decides.
 - **Sessions are the real `ssh`,** as in the TUI. Its output goes to the page as bytes. The page reports what it has shown, and output waits while 256 KB are unread, so a flood never blocks the window and Ctrl+C works at once.
+- **The line at the bottom** shows how busy the server is, as MobaXterm does. A second connection runs a shell script that reads `/proc`, `df` and `who` every two seconds. On Linux it shares the session's connection; Windows OpenSSH can't, so it logs in again. It uses saved logins only and never asks. If it can't work, for example because the server isn't Linux, the line shows the address instead, and it is not tried again until the server is opened anew.
 - **Text from servers is never HTML.** The page may load and run only its own files, and links open in the browser, after Ctrl+click.
 - **Escape codes are removed from pasted text,** because they could end the paste early and run the rest.
 - **On Linux** the app loads WebKitGTK when it starts, which lets one computer build it for every system. It needs the build tag `desktop`, so `go build ./...` works without it.
@@ -296,6 +297,7 @@ internal/inventory/    server entries and their validation
 internal/vault/        login, tokens, KV, signing
 internal/pane/         a terminal inside the TUI, for sessions and their questions
 internal/ptyrun/       runs a program in a terminal device, on both systems
+internal/monitor/      how busy a server is: the script and reading its output
 internal/sshexec/      temporary config, agent, askpass, running ssh
 internal/keychain/     Windows, Linux desktop and kernel keyring storage
 internal/tty/          questions at the terminal

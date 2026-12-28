@@ -6,6 +6,7 @@ import (
 
 	"github.com/cheatdroit/zapssh/internal/config"
 	"github.com/cheatdroit/zapssh/internal/inventory"
+	"github.com/cheatdroit/zapssh/internal/monitor"
 	"github.com/cheatdroit/zapssh/internal/sshexec"
 	"github.com/cheatdroit/zapssh/internal/vault"
 )
@@ -49,6 +50,17 @@ func (Live) Connect(ctx context.Context, name string, t sshexec.Terminal) (Outco
 		return Outcome{}, err
 	}
 	return a.Connect(ctx, name, sshexec.Options{Terminal: t})
+}
+
+// Watch shows how busy a server is until ctx ends. It uses saved logins only,
+// and never asks the user anything.
+func (Live) Watch(ctx context.Context, name string, show func(monitor.Stats)) error {
+	a, err := Open()
+	if err != nil {
+		return err
+	}
+	_, err = a.Connect(ctx, name, sshexec.Options{Terminal: monitor.New(ctx, show), Command: monitor.Command, Quiet: true})
+	return err
 }
 
 func (Live) Get(ctx context.Context, name string) (inventory.Server, error) {

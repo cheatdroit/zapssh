@@ -61,6 +61,7 @@ func run() error {
 		return err
 	}
 	sessions := desktop.NewSessions()
+	monitors := desktop.NewMonitors()
 	var app *application.App
 	var window *application.WebviewWindow
 	backend := desktop.New(version, func(title string) (string, error) {
@@ -72,7 +73,7 @@ func run() error {
 		Icon:        icon,
 		Services:    []application.Service{application.NewService(backend)},
 		Assets:      application.AssetOptions{Handler: application.BundledAssetFileServer(desktop.Page()), DisableLogging: true},
-		OnShutdown:  sessions.Close,
+		OnShutdown:  func() { monitors.Close(); sessions.Close() },
 		SingleInstance: &application.SingleInstanceOptions{
 			UniqueID: "io.github.cheatdroit.zapssh",
 			OnSecondInstanceLaunch: func(application.SecondInstanceData) {
@@ -86,6 +87,7 @@ func run() error {
 		Windows: application.WindowsOptions{WebviewUserDataPath: webData(), AdditionalBrowserArgs: browserArgs},
 	})
 	app.HandleStream("terminal", func(c *application.StreamConn) { sessions.Serve(c) })
+	app.HandleStream("monitor", func(c *application.StreamConn) { monitors.Serve(c) })
 	var closing atomic.Bool
 	var asked atomic.Int64
 	app.Event.On("close-now", func(*application.CustomEvent) {

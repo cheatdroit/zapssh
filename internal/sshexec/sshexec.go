@@ -102,6 +102,9 @@ type Options struct {
 	Bastion  *Hop
 	Command  []string // empty opens an interactive shell
 	ForceTTY bool
+	// Quiet makes ssh fail where it would ask something itself, such as for a
+	// key's passphrase. Passwords still come from Password.
+	Quiet bool
 
 	// SharePath is a socket for sharing this connection with later sessions.
 	// Empty means the connection is not shared.
@@ -211,7 +214,7 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		setenv("SSH_ASKPASS_REQUIRE", "force")
 	}
 
-	cfgPath, err := writeConfig(dir, hops, passwords > 0, o.SharePath)
+	cfgPath, err := writeConfig(dir, hops, passwords > 0, o)
 	if err != nil {
 		return res, err
 	}
@@ -340,7 +343,7 @@ const (
 
 // writeConfig writes the ssh config, and pinned host keys if there are any.
 // Every value was validated by the inventory package.
-func writeConfig(dir string, hops []Hop, reportLogin bool, sharePath string) (string, error) {
+func writeConfig(dir string, hops []Hop, reportLogin bool, o Options) (string, error) {
 	var cfg, known strings.Builder
 	knownPath := filepath.Join(dir, "known_hosts")
 	for i, h := range hops {
@@ -353,9 +356,9 @@ func writeConfig(dir string, hops []Hop, reportLogin bool, sharePath string) (st
 		if i == 0 && len(hops) == 2 {
 			set("ProxyJump", bastionAlias)
 		}
-		if i == 0 && sharePath != "" {
+		if i == 0 && o.SharePath != "" {
 			set("ControlMaster", "auto")
-			set("ControlPath", configPath(sharePath))
+			set("ControlPath", configPath(o.SharePath))
 			set("ControlPersist", shareSeconds)
 			// Notice quickly when the network has gone, for example after
 			// a laptop slept, so a dead connection is not offered for long.
@@ -365,6 +368,9 @@ func writeConfig(dir string, hops []Hop, reportLogin bool, sharePath string) (st
 		if i == 0 && reportLogin {
 			set("PermitLocalCommand", "yes")
 			set("LocalCommand", connectedCommand)
+		}
+		if o.Quiet && !usesPassword(s) {
+			set("BatchMode", "yes")
 		}
 		switch s.Auth {
 		case inventory.AuthPassword, inventory.AuthVaultPassword:

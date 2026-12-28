@@ -34,7 +34,7 @@ export function timeLeft() {
 }
 
 // Settings of this window. They may be lost, so nothing depends on them.
-const defaults = { theme: 'system', fontSize: 14, folded: [] };
+const defaults = { theme: 'system', fontSize: 14, monitor: true, folded: [] };
 export const settings = (() => {
   try {
     return { ...defaults, ...JSON.parse(localStorage.getItem('settings')) };

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os/exec"
 	"sync"
-	"time"
 
 	"github.com/cheatdroit/zapssh/internal/app"
 	"github.com/cheatdroit/zapssh/internal/ptyrun"
@@ -130,12 +129,7 @@ func (s *Sessions) Close() {
 		t.Close()
 	}
 	s.mu.Unlock()
-	done := make(chan struct{})
-	go func() { s.running.Wait(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-	}
+	waitBriefly(&s.running)
 }
 
 // terminal is a pane of the page. It implements sshexec.Terminal.

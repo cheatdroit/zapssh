@@ -8,7 +8,7 @@ import { signIn } from './vault.js';
 const most = 4;
 let tabs = [];
 let current = null;
-let everywhere = false; // typing goes to every pane of the tab
+let toAll = false; // typing goes to every pane of the tab
 
 const actions = {
   changed: () => changed(),
@@ -27,9 +27,10 @@ const actions = {
   close: (pane) => closePane(pane),
 };
 
-const peers = (pane) => everywhere && current?.panes.includes(pane) ? current.panes.filter((p) => p !== pane && p.status !== 'ended') : [];
+const peers = (pane) => toAll && current?.panes.includes(pane) ? current.panes.filter((p) => p !== pane && p.status !== 'ended') : [];
 
 export const focused = () => current?.focus;
+export const everywhere = () => toAll;
 export const isOpen = (id) => tabs.some((t) => t.panes.some((p) => p.server.id === id && p.status === 'ready'));
 const running = (panes) => panes.filter((p) => p.status !== 'ended').length;
 export const allRunning = () => running(tabs.flatMap((t) => t.panes));
@@ -64,7 +65,7 @@ function add(t, server) {
 }
 
 function show(t) {
-  if (current !== t) everywhere = false;
+  if (current !== t) toAll = false;
   current = t;
   for (const x of tabs) {
     x.el.hidden = x !== t;
@@ -85,7 +86,7 @@ function remove(pane) {
   pane.dispose();
   if (!t) return;
   t.panes = t.panes.filter((p) => p !== pane);
-  if (t.panes.length < 2 && t === current) everywhere = false;
+  if (t.panes.length < 2 && t === current) toAll = false;
   if (t.panes.length) {
     if (t.focus === pane) t.focus = t.panes[0];
     if (t === current) show(t);
@@ -136,13 +137,13 @@ export const go = (i) => { if (tabs[i]) show(tabs[i]); return !!tabs[i]; };
 export const restyle = () => tabs.forEach((t) => t.panes.forEach((p) => p.restyle()));
 
 function toggleEverywhere() {
-  if (!everywhere && (current?.panes.length ?? 0) < 2) return toast('Split the tab first, then type in all its sessions at once');
-  everywhere = !everywhere;
+  if (!toAll && (current?.panes.length ?? 0) < 2) return toast('Split the tab first, then type in all its sessions at once');
+  toAll = !toAll;
   changed();
   focused().focus();
 }
 
-// show draws the bar above the sessions and the line below them.
+// start draws the bar above the sessions.
 export function start({ search, addServer }) {
   const list = h('div', { class: 'list', role: 'tablist', onwheel: (e) => { list.scrollLeft += e.deltaY; } });
   const right = h('div', { class: 'tools' },
@@ -168,8 +169,8 @@ export function start({ search, addServer }) {
       p.el.classList.toggle('on', p === t.focus);
     }));
     right.hidden = !current;
-    all.classList.toggle('on', everywhere);
-    all.setAttribute('aria-pressed', String(everywhere));
+    all.classList.toggle('on', toAll);
+    all.setAttribute('aria-pressed', String(toAll));
 
     empty.hidden = !!current;
     const none = state.servers.length === 0;
@@ -179,12 +180,6 @@ export function start({ search, addServer }) {
       h('div', { class: 'row' },
         none && h('button', { class: 'btn main', onclick: addServer }, icon('plus'), 'Add a server'),
         none && !state.vault.signedIn && h('button', { class: 'btn', onclick: () => signIn() }, icon('lock'), 'Sign in')));
-
-    const s = focused()?.server;
-    $('#foot').replaceChildren(...(everywhere
-      ? [h('span', { class: 'warn' }, 'Typing goes to every session in this tab')]
-      : s ? [h('span', { class: 'clip' }, address(s)), s.bastion && h('span', { class: 'clip' }, 'through ' + s.bastion)].filter(Boolean)
-        : [h('span', {}, 'zapssh ' + state.version)]));
   });
 }
 

@@ -18,6 +18,7 @@ import (
 
 	"github.com/cheatdroit/zapssh/internal/app"
 	"github.com/cheatdroit/zapssh/internal/inventory"
+	"github.com/cheatdroit/zapssh/internal/monitor"
 	"github.com/cheatdroit/zapssh/internal/sshexec"
 )
 
@@ -269,4 +270,32 @@ func TestPlain(t *testing.T) {
 			t.Errorf("%q became %q", in, got)
 		}
 	}
+}
+
+func TestMonitor(t *testing.T) {
+	m := NewMonitors()
+	stopped := make(chan struct{}, 2)
+	m.watch = func(ctx context.Context, name string, show func(monitor.Stats)) error {
+		show(monitor.Stats{Host: name})
+		<-ctx.Done()
+		stopped <- struct{}{}
+		return ctx.Err()
+	}
+	open := func() *page {
+		p := &page{t: t, in: make(chan []byte, 1), out: make(chan []byte, 10), closed: make(chan struct{}), finished: make(chan struct{})}
+		go func() { m.Serve(p); close(p.finished) }()
+		p.in <- []byte("uat/web")
+		if b := <-p.out; !bytes.Contains(b, []byte(`"host":"uat/web"`)) {
+			t.Errorf("%s", b)
+		}
+		return p
+	}
+	p := open()
+	close(p.closed) // the last pane of the server
+	p.ended()
+	<-stopped
+	p = open()
+	m.Close() // the program ends
+	p.ended()
+	<-stopped
 }

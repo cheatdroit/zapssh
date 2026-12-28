@@ -48,6 +48,7 @@ To uninstall, run `zapssh logout`, then delete `~/.local/bin/zapssh`, `~/.local/
 Click a server to connect. Right-click it to edit it, to remove it, or to open it beside the current session.
 
 - **Tabs and splits:** a tab holds up to four sessions beside each other. The button on the right of the tabs types in all of them at once.
+- **How busy the server is:** the line at the bottom shows its processor, memory, network, disks, users and the time since it started. This needs a Linux server, and can be turned off in the settings.
 - **Copy and paste:** marking text copies it, and the right mouse button pastes. Pasting several lines asks first if the server would run them at once.
 - **Colours:** production servers are red, so it is harder to type in the wrong one.
 
@@ -208,6 +209,7 @@ docker compose -f demo/compose.yaml down -v
 - Each connection uses a new key and a certificate valid for about two minutes. Both stay in memory.
 - The Vault login lasts at most 8 hours. It is kept in Windows Credential Manager, the Linux desktop keychain, or the Linux kernel keyring, never in a file.
 - The local copy of the server list contains names, addresses and users, but no credentials. `logout` deletes it.
+- To show how busy a server is, the app opens a second connection that runs a small script. It only reads, installs nothing, and never asks you anything.
 - A password is sent only after the server's identity is verified, and saved only after it has worked.
 - A changed host key always stops the connection.
 

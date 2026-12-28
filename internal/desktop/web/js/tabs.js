@@ -1,11 +1,13 @@
 // Tabs hold sessions, up to four beside each other.
 import { pasteText, copyText } from './backend.js';
-import { $, confirm, h, icon, iconButton, toast } from './dom.js';
+import { $, arrows, confirm, h, icon, iconButton, keepFocus, menu, toast } from './dom.js';
 import { Pane, cleanPaste } from './pane.js';
-import { address, changed, color, isPersonal, onChange, state } from './state.js';
+import * as home from './home.js';
+import { address, changed, color, isPersonal, onChange, remember, state, title } from './state.js';
 import { signIn } from './vault.js';
 
 const most = 4;
+const words = { connecting: 'connecting', ready: 'connected', ended: 'ended' };
 let tabs = [];
 let current = null;
 let toAll = false; // typing goes to every pane of the tab
@@ -40,6 +42,7 @@ const allowed = async (server) => isPersonal(server) || state.vault.signedIn || 
 
 export async function open(server) {
   if (!await allowed(server)) return;
+  remember(server);
   const t = { panes: [], focus: null, rows: false, el: h('div', { class: 'panes' }) };
   tabs.push(t);
   $('#view').append(t.el);
@@ -130,6 +133,7 @@ export function copy() {
   return true;
 }
 
+export const goHome = () => show(null);
 export const next = (by) => {
   if (tabs.length) show(tabs[(tabs.indexOf(current) + by + tabs.length) % tabs.length]);
 };
@@ -137,49 +141,53 @@ export const go = (i) => { if (tabs[i]) show(tabs[i]); return !!tabs[i]; };
 export const restyle = () => tabs.forEach((t) => t.panes.forEach((p) => p.restyle()));
 
 function toggleEverywhere() {
-  if (!toAll && (current?.panes.length ?? 0) < 2) return toast('Split the tab first, then type in all its sessions at once');
   toAll = !toAll;
   changed();
   focused().focus();
 }
 
 // start draws the bar above the sessions.
-export function start({ search, addServer }) {
-  const list = h('div', { class: 'list', role: 'tablist', onwheel: (e) => { list.scrollLeft += e.deltaY; } });
-  const right = h('div', { class: 'tools' },
-    iconButton('columns', 'Split side by side (Ctrl+Shift+D)', () => split(false)),
-    iconButton('rows', 'Split top and bottom', () => split(true)));
-  const all = iconButton('everywhere', 'Type in all sessions of this tab at once', toggleEverywhere);
-  right.append(all);
-  $('#tabs').append(list, iconButton('plus', 'New session (Ctrl+Shift+K)', search), right);
+export function start({ search, edit, actions: more }) {
+  const list = h('div', { class: 'list', role: 'tablist', onkeydown: arrows('[role=tab]', 'ArrowLeft', 'ArrowRight'), onwheel: (e) => { list.scrollLeft += e.deltaY; } });
+  const all = h('button', { class: 'tool', id: 'all', title: 'What you type goes to every session in this tab', onclick: toggleEverywhere }, icon('everywhere'), 'Type in all');
+  const divide = h('button', {
+    class: 'tool', id: 'split', 'aria-haspopup': 'menu', title: 'Open another session beside this one',
+    onclick: () => {
+      const r = divide.getBoundingClientRect();
+      menu(r.right - 210, r.bottom + 4, [
+        ['columns', 'Side by side', () => split(false)],
+        ['rows', 'Top and bottom', () => split(true)],
+      ]);
+    },
+  }, icon('columns'), 'Split', icon('down'));
+  const right = h('div', { class: 'tools' }, all, divide);
+  const start = h('button', { class: 'tool', id: 'home', title: 'Favourites and recent servers', onclick: goHome }, icon('home'), 'Home');
+  $('#tabs').append(start, list, iconButton('plus', 'New session (Ctrl+Shift+K)', search), right);
 
-  const empty = h('div', { class: 'empty' });
+  const empty = h('div', { class: 'home' });
   $('#view').append(empty);
 
   onChange(() => {
-    list.replaceChildren(...tabs.map((t) => {
-      const p = t.focus, more = t.panes.length - 1;
+    start.classList.toggle('on', !current);
+    keepFocus(list, () => list.replaceChildren(...tabs.map((t, i) => {
+      const p = t.focus, others = t.panes.length - 1;
       return h('div', { class: 'tab' + (t === current ? ' on' : ''), color: color(p.server.env), onauxclick: (e) => { if (e.button === 1) closeTab(t); } },
-        h('button', { role: 'tab', 'aria-selected': String(t === current), onclick: () => show(t) }, h('i', { class: p.status }), h('span', { class: 'clip' }, p.server.name + (more ? ` + ${more}` : ''))),
+        h('button', { role: 'tab', 'data-key': String(i), 'aria-selected': String(t === current), title: `${p.server.name}: ${words[p.status]}`, onclick: () => show(t) },
+          h('i', { class: p.status, role: 'img', 'aria-label': words[p.status] }), h('span', { class: 'clip' }, p.server.name + (others ? ` + ${others}` : '')), h('small', {}, title(p.server.env))),
         iconButton('close', 'Close ' + p.server.name, () => closeTab(t), { class: 'small' }));
-    }));
+    })));
     list.querySelector('.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     tabs.forEach((t) => t.panes.forEach((p) => {
       p.focused = p === focused();
       p.el.classList.toggle('on', p === t.focus);
     }));
     right.hidden = !current;
+    all.hidden = !(current?.panes.length > 1);
     all.classList.toggle('on', toAll);
     all.setAttribute('aria-pressed', String(toAll));
 
     empty.hidden = !!current;
-    const none = state.servers.length === 0;
-    empty.replaceChildren(
-      h('h1', {}, none ? 'Add your first server' : 'No open sessions'),
-      h('p', {}, none ? "Add one of your own, or sign in to Vault or OpenBao to see your team's servers." : 'Click a server on the left to connect.'),
-      h('div', { class: 'row' },
-        none && h('button', { class: 'btn main', onclick: addServer }, icon('plus'), 'Add a server'),
-        none && !state.vault.signedIn && h('button', { class: 'btn', onclick: () => signIn() }, icon('lock'), 'Sign in')));
+    if (!current) home.draw(empty, { open, edit, more, signIn });
   });
 }
 

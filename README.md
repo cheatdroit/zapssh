@@ -45,17 +45,20 @@ To uninstall, run `zapssh logout`, then delete `~/.local/bin/zapssh`, `~/.local/
 
 ## The app
 
-Click a server to connect. Right-click it to edit it, to remove it, or to open it beside the current session.
+Home shows your favourites and the servers you used last. Click one to connect, or right-click it to edit it, to remove it, or to open it beside the current session. The star marks a favourite.
 
-- **Tabs and splits:** a tab holds up to four sessions beside each other. The button on the right of the tabs types in all of them at once.
+- **Tabs and splits:** a tab holds up to four sessions beside each other. **Split** opens another one, and **Type in all** types in all of them at once.
 - **How busy the server is:** the line at the bottom shows its processor, memory, network, disks, users and the time since it started. This needs a Linux server, and can be turned off in the settings.
 - **Copy and paste:** marking text copies it, and the right mouse button pastes. Pasting several lines asks first if the server would run them at once.
+- **Easier to read:** the settings have a light and a dark theme, a size for the interface and one for the terminal, and support for screen readers.
 - **Colours:** production servers are red, so it is harder to type in the wrong one.
 
 | Key | Action |
 |---|---|
 | Ctrl+Shift+K | Search, or type `user@host` |
 | Ctrl+Shift+N | Add a server |
+| Ctrl+Shift+H | Home |
+| Ctrl+Shift+E | Go to the server list, then use the arrow keys |
 | Ctrl+Shift+D | Split the tab |
 | Ctrl+Shift+W | Close the session |
 | Ctrl+Tab, Alt+1 to Alt+9 | Change tab |

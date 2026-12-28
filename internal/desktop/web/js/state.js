@@ -25,7 +25,15 @@ export function color(env) {
   return 'var(--violet)';
 }
 
-export const title = (env) => env[0].toUpperCase() + env.slice(1);
+// What a server is for, guessed from its name, so that a list is quicker to read.
+export function picture({ name }) {
+  if (/db|sql|postgres|mongo|redis|data/i.test(name)) return 'disk';
+  if (/web|www|nginx|http|front/i.test(name)) return 'globe';
+  if (/gate|bastion|jump|vpn|proxy/i.test(name)) return 'gate';
+  return 'server';
+}
+
+export const title = (env) => /^(uat|qa|sit|dr)\d*$/i.test(env) ? env.toUpperCase() : env[0].toUpperCase() + env.slice(1);
 
 export function timeLeft() {
   if (!state.vault.expires) return '';
@@ -34,7 +42,7 @@ export function timeLeft() {
 }
 
 // Settings of this window. They may be lost, so nothing depends on them.
-const defaults = { theme: 'system', fontSize: 14, monitor: true, folded: [] };
+const defaults = { theme: 'system', fontSize: 14, interface: 1, monitor: true, screenReader: false, folded: [], favourites: [], recent: [] };
 export const settings = (() => {
   try {
     return { ...defaults, ...JSON.parse(localStorage.getItem('settings')) };
@@ -50,3 +58,8 @@ export function set(name, value) {
   } catch { /* kept until the window closes */ }
   changed();
 }
+
+export const isFavourite = (s) => settings.favourites.includes(s.id);
+export const toggleFavourite = (s) =>
+  set('favourites', isFavourite(s) ? settings.favourites.filter((id) => id !== s.id) : [...settings.favourites, s.id]);
+export const remember = (s) => set('recent', [s.id, ...settings.recent.filter((id) => id !== s.id)].slice(0, 6));

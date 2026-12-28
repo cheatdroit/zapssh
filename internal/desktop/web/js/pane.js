@@ -5,7 +5,7 @@ import { WebLinksAddon } from '../vendor/addon-web-links.mjs';
 import { WebglAddon } from '../vendor/addon-webgl.mjs';
 import { Terminal, copyText, openLink } from './backend.js';
 import { confirm, h, iconButton, message, toast } from './dom.js';
-import { color, settings } from './state.js';
+import { color, settings, title } from './state.js';
 
 const dark = {
   background: '#0e1011', foreground: '#eceff1', cursor: '#5b8cff', selectionBackground: '#2f4a85',
@@ -39,7 +39,7 @@ export class Pane {
     this.status = 'connecting';
     this.screenEl = h('div', { class: 'screen' });
     this.el = h('section', { class: 'pane', color: color(server.env), 'aria-label': server.name },
-      h('div', { class: 'head' }, h('b', { class: 'clip' }, server.name), h('span', { class: 'clip' }, server.env),
+      h('div', { class: 'head' }, h('b', { class: 'clip' }, server.name), h('span', { class: 'clip' }, title(server.env)),
         iconButton('close', 'Close this session', () => on.close(this), { class: 'small' })),
       this.screenEl);
 
@@ -72,7 +72,7 @@ export class Pane {
   }
 
   look() {
-    return { fontSize: settings.fontSize, theme: isDark() ? dark : light, minimumContrastRatio: isDark() ? 1 : 4.5 };
+    return { screenReaderMode: settings.screenReader, fontSize: settings.fontSize, theme: isDark() ? dark : light, minimumContrastRatio: isDark() ? 1 : 4.5 };
   }
 
   restyle() {

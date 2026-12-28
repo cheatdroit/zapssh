@@ -28,10 +28,10 @@ func TestUI(t *testing.T) {
 	server.Password.Store("right")
 	server.Report.Store("=host\nuitest\n=cpu\ncpu 1 0 0 3 0\n=uptime\n1\n=end\n=cpu\ncpu 2 0 0 6 0\n=memory\nMemTotal: 4000000 kB\nMemAvailable: 3000000 kB\n=uptime\n2\n=end\n")
 
-	p.await("the page", `document.querySelector('.empty h1')?.textContent === 'Add your first server'`)
+	p.await("the page", `document.querySelector('.home h1')?.textContent === 'Add your first server'`)
 	p.picture("1-start")
 
-	p.do(`document.querySelector('.empty .btn.main').click()`)
+	p.do(`document.querySelector('.choice.main').click()`)
 	p.await("the form", `document.querySelector('#server-name')`)
 	for id, value := range map[string]string{"name": "box", "host": "127.0.0.1", "port": fmt.Sprint(server.Port), "user": "deploy"} {
 		p.do(fmt.Sprintf(`document.querySelector('#server-%s').value = %q`, id, value))
@@ -59,7 +59,8 @@ func TestUI(t *testing.T) {
 	p.picture("4-monitor")
 
 	// Its password is saved now, so a second session asks nothing.
-	p.do(`document.querySelector('[title^="Split side by side"]').click()`)
+	p.do(`document.querySelector('#split').click()`)
+	p.do(`document.querySelector('.menu button').click()`)
 	p.await("a second session", `document.querySelectorAll('.pane').length === 2 && !document.querySelector('.notice') && document.querySelector('.tab i.ready')`)
 	time.Sleep(time.Second)
 	p.write("hello from the second")

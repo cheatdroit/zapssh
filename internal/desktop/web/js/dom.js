@@ -45,7 +45,29 @@ const paths = {
   clock: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M12 7v5l3 3',
   user: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4 21c0-4 3.5-6 8-6s8 2 8 6',
   disk: 'M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0',
+  star: 'M12 3l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 16.9 6.6 19.8l1.1-6.1L3.2 9.4l6.1-.8z',
+  home: 'M4 11l8-7 8 7M6 9.5V20h12V9.5M10 20v-6h4v6',
+  globe: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18',
+  gate: 'M12 3l7 3v5c0 5-3 8-7 10-4-2-7-5-7-10V6zM8.5 12h7M13 9.5l2.5 2.5-2.5 2.5',
   sidebar: 'M3 4h18v16H3zM9 4v16',
+};
+
+// keepFocus draws again without losing the keyboard's place. Buttons that may
+// have it are told apart by data-key.
+export function keepFocus(el, draw) {
+  const active = document.activeElement;
+  const key = el.contains(active) ? active.dataset.key : undefined;
+  draw();
+  if (key) [...el.querySelectorAll('[data-key]')].find((x) => x.dataset.key === key)?.focus({ preventScroll: true });
+}
+
+// arrows moves between the buttons that match selector with two arrow keys.
+export const arrows = (selector, back, on) => (e) => {
+  if (e.key !== back && e.key !== on) return;
+  const all = [...e.currentTarget.querySelectorAll(selector)], i = all.indexOf(e.target);
+  if (i < 0) return;
+  e.preventDefault();
+  all[i + (e.key === on ? 1 : -1)]?.focus();
 };
 
 export function icon(name) {
@@ -159,8 +181,9 @@ export function menu(x, y, items) {
     return b;
   }));
   document.body.append(el);
-  el.style.left = Math.max(8, Math.min(x, innerWidth - el.offsetWidth - 8)) + 'px';
-  el.style.top = Math.max(8, Math.min(y, innerHeight - el.offsetHeight - 8)) + 'px';
+  const r = el.getBoundingClientRect(), zoom = r.width / el.offsetWidth > 1.02 ? r.width / el.offsetWidth : Number(getComputedStyle(el).zoom) || 1;
+  el.style.left = Math.max(8, Math.min(x, innerWidth - r.width - 8)) / zoom + 'px';
+  el.style.top = Math.max(8, Math.min(y, innerHeight - r.height - 8)) / zoom + 'px';
   buttons[0].focus();
   addEventListener('pointerdown', outside, true);
 }

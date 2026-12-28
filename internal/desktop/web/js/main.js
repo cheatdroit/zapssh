@@ -29,14 +29,15 @@ onChange(() => {
   drawVault();
   if (settings.theme === 'system') delete document.documentElement.dataset.theme;
   else document.documentElement.dataset.theme = settings.theme;
-  const now = settings.theme + settings.fontSize;
+  document.documentElement.style.setProperty('--ui', settings.interface);
+  const now = [settings.theme, settings.fontSize, settings.interface, settings.screenReader].join();
   if (look && look !== now) tabs.restyle();
   look = now;
 });
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => tabs.restyle());
 
 servers.start();
-tabs.start({ search, addServer: () => servers.edit() });
+tabs.start({ search, edit: servers.edit, actions: servers.actions });
 foot.start();
 changed();
 servers.refresh();
@@ -63,6 +64,8 @@ const shortcuts = {
   'ctrl+shift+d': () => tabs.split(false),
   'ctrl+shift+w': () => tabs.closePane(),
   'ctrl+shift+b': toggleSide,
+  'ctrl+shift+e': () => { document.body.classList.remove('wide'); $('#filter').focus(); },
+  'ctrl+shift+h': tabs.goHome,
   'ctrl+shift+c': () => tabs.copy(),
   'ctrl+shift+v': () => tabs.paste(),
   'ctrl+tab': () => tabs.next(1),

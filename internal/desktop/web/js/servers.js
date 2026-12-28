@@ -1,7 +1,7 @@
 // The server list and the form for one server.
 import { backend } from './backend.js';
-import { $, cancelButton, confirm, dialog, h, icon, iconButton, menu, message, toast } from './dom.js';
-import { address, byID, changed, color, isPersonal, onChange, set, settings, state, title } from './state.js';
+import { $, arrows, cancelButton, confirm, dialog, h, icon, iconButton, keepFocus, menu, message, toast } from './dom.js';
+import { address, byID, changed, color, isFavourite, isPersonal, onChange, picture, set, settings, state, title, toggleFavourite } from './state.js';
 import * as tabs from './tabs.js';
 
 // refresh shows what is known at once, then asks Vault.
@@ -27,24 +27,26 @@ export const matches = (s, search) => {
 
 export function start() {
   const filter = h('input', {
-    id: 'filter', placeholder: 'Filter', 'aria-label': 'Filter servers', autocomplete: 'off', spellcheck: 'false',
+    id: 'filter', type: 'search', placeholder: 'Filter servers', 'aria-label': 'Filter servers', autocomplete: 'off', spellcheck: 'false',
     oninput: () => draw(),
     onkeydown: (e) => {
       if (e.key === 'Escape') { filter.value = ''; draw(); }
+      if (e.key === 'ArrowDown') { e.preventDefault(); list.querySelector('.server button')?.focus(); }
       if (e.key === 'Enter') list.querySelector('.server button')?.click();
     },
   });
-  const list = h('div', { id: 'servers' });
+  const list = h('div', { id: 'servers', onkeydown: arrows('.fold, .server > button:first-child', 'ArrowUp', 'ArrowDown') });
   $('#side').append(
-    h('div', { class: 'head' }, h('span', {}, 'Servers'), iconButton('refresh', 'Refresh', refresh), iconButton('plus', 'Add a server (Ctrl+Shift+N)', () => edit())),
-    filter, list);
+    h('div', { class: 'head' }, h('h2', {}, 'Servers'), iconButton('refresh', 'Refresh', refresh)),
+    filter, list,
+    h('button', { class: 'btn', id: 'add', onclick: () => edit() }, icon('plus'), 'Add a server'));
 
-  const row = (s) => h('div', {
+  const row = (s, place = '') => h('div', {
     class: 'server' + (tabs.focused()?.server.id === s.id ? ' on' : '') + (tabs.isOpen(s.id) ? ' open' : ''),
     oncontextmenu: (e) => { e.preventDefault(); actions(s, e.clientX, e.clientY); },
   },
-    h('button', { title: `Connect to ${s.name}`, onclick: () => tabs.open(s) },
-      h('span', { class: 'pic' }, icon('server')),
+    h('button', { title: `Connect to ${s.name} (${address(s)})`, 'data-key': place + s.id, onclick: () => tabs.open(s) },
+      h('span', { class: 'pic', color: color(s.env) }, icon(picture(s))),
       h('span', {}, h('div', { class: 'clip' }, s.name), h('small', { class: 'clip' }, address(s)))),
     iconButton('more', `More for ${s.name}`, (e) => {
       const r = e.currentTarget.getBoundingClientRect();
@@ -53,25 +55,27 @@ export function start() {
 
   const fold = (env) => set('folded', settings.folded.includes(env) ? settings.folded.filter((e) => e !== env) : [...settings.folded, env]);
 
-  const draw = () => {
+  const draw = () => keepFocus(list, () => {
     const shown = state.servers.filter((s) => matches(s, filter.value.trim()));
     const envs = [...new Set(shown.map((s) => s.env))].sort((a, b) => (a === 'personal') - (b === 'personal') || a.localeCompare(b));
-    list.replaceChildren(...envs.map((env) => {
+    const liked = filter.value ? [] : shown.filter(isFavourite);
+    list.replaceChildren(liked.length ? h('div', {}, h('h3', {}, icon('star'), 'Favourites'), liked.map((s) => row(s, '*'))) : '', ...envs.map((env) => {
       const its = shown.filter((s) => s.env === env);
       const closed = settings.folded.includes(env) && !filter.value;
       return h('div', { color: color(env) },
-        h('button', { class: 'fold', 'aria-expanded': String(!closed), onclick: () => fold(env) }, icon('down'), h('i'), h('span', { class: 'clip' }, title(env)), h('em', {}, String(its.length))),
-        closed ? [] : its.map(row));
+        h('button', { class: 'fold', 'data-key': '/' + env, 'aria-expanded': String(!closed), onclick: () => fold(env) }, icon('down'), h('i'), h('span', { class: 'clip' }, title(env)), h('em', {}, String(its.length))),
+        closed ? [] : its.map((s) => row(s)));
     }));
     if (!shown.length && state.servers.length) list.append(h('p', {}, 'No server matches.'));
-  };
+  });
   onChange(draw);
 }
 
-function actions(s, x, y) {
+export function actions(s, x, y) {
   menu(x, y, [
     ['play', 'Connect', () => tabs.open(s)],
     tabs.focused() && ['columns', 'Open beside this session', () => tabs.split(false, s)],
+    ['star', isFavourite(s) ? 'Remove from favourites' : 'Add to favourites', () => toggleFavourite(s)],
     null,
     ['edit', 'Edit', () => edit(s)],
     ['copy', 'Copy address', () => tabs.copyAddress(s)],
@@ -144,16 +148,23 @@ export async function edit(server, start = {}) {
   if (!isPersonal(s) && !shared.includes(s.env)) shared.push(s.env);
   const canShare = state.vault.signedIn;
 
-  const name = text({ id: 'server-name', value: s.name, placeholder: 'web-01', disabled: !!server });
+  const name = text({ id: 'server-name', value: s.name, placeholder: 'Same as the address', disabled: !!server });
   const where = h('select', { id: 'server-env', disabled: !!server, onchange: () => settle() },
     h('option', { value: 'personal' }, 'Only on this computer'),
     canShare || server ? shared.map((e) => h('option', { value: e }, `Shared: ${e}`)) : [],
     canShare && !server && h('option', { value: other }, 'Shared: new folder...'));
   where.value = s.env;
   const newEnv = text({ id: 'server-new-env', placeholder: 'staging' });
-  const host = text({ id: 'server-host', value: s.host, placeholder: '10.0.1.12 or web.example.com' });
+  const host = text({ id: 'server-host', value: s.host, placeholder: '10.0.1.12 or web.example.com', oninput: () => split() });
   const port = text({ id: 'server-port', type: 'number', min: 1, max: 65535, value: s.port || 22 });
   const user = text({ id: 'server-user', value: s.user, placeholder: 'admin' });
+  // split takes apart user@host:port, which is how addresses are often copied.
+  const split = () => {
+    const m = host.value.trim().match(/^(?:ssh\s+)?([^@\s]+)@([^@\s:]+)(?::(\d+))?$/);
+    if (!m || !/[.:]/.test(m[2] + (m[3] ?? '')) && m[2] !== 'localhost') return;
+    [, user.value, host.value] = m;
+    if (m[3]) port.value = m[3];
+  };
   const principal = text({ id: 'server-principal', value: s.principal });
   const password = text({ id: 'server-password', type: 'password', autocomplete: 'new-password' });
   const [ownKey, ownKeyField] = keyFile({ id: 'server-key', value: s.keyFile, placeholder: 'Your default keys, if empty' });
@@ -171,6 +182,7 @@ export async function edit(server, start = {}) {
     'vault-key': h('div', { class: 'pair' }, field('Private key', importKeyField, `Stored in Vault. ${keep}`), field('Its passphrase', passphrase, 'If it has one.')),
   };
   const ownKeyLabel = field('Key file', ownKeyField);
+  const through = field('Connect through', bastion, 'A server to go through first, often called a bastion or jump host.');
   const newEnvLabel = field('Name of the new folder', newEnv);
 
   // settle fits the form to what is chosen.
@@ -185,26 +197,31 @@ export async function edit(server, start = {}) {
     for (const [a, el] of Object.entries(only)) el.hidden = a !== chosen;
     ownKeyLabel.hidden = !(personal && chosen === 'agent');
     newEnvLabel.hidden = where.value !== other;
-    const through = bastion.value || s.bastion;
+    const by = bastion.value || s.bastion;
     bastion.replaceChildren(h('option', { value: '' }, 'Directly'),
       ...state.servers.filter((x) => x.env === env() && x.name !== s.name && !x.bastion).map((x) => h('option', { value: x.name }, x.name)));
-    bastion.value = through;
+    bastion.value = by;
     if (bastion.selectedIndex < 0) bastion.value = '';
+    through.hidden = bastion.options.length < 2;
   };
   settle();
 
   let id;
   const how = await dialog(server ? `Edit ${s.name}` : 'Add a server', (close) => [
-    h('div', { class: 'pair' }, field('Name', name), field('Where', where)),
-    newEnvLabel,
-    h('div', { class: 'pair port' }, field('Address', host), field('Port', port)),
-    field('Username', user),
+    h('div', { class: 'pair port' }, field('Address', host, !server && 'You can paste user@host:port.'), field('Port', port)),
+    h('div', { class: 'pair' }, field('Username', user), field('Name', name)),
+    field('Where to keep it', where), newEnvLabel,
     h('fieldset', {}, h('legend', {}, 'How do you log in?'), choices),
     ...Object.values(only), ownKeyLabel,
-    field('Connect through', bastion),
-    h('div', { class: 'row end' }, cancelButton(close), h('button', { class: 'btn', value: 'save' }, 'Save'), h('button', { class: 'btn main', value: 'connect' }, 'Save and connect')),
+    through,
+    // Enter presses the first button, so that is the main one.
+    h('div', { class: 'row end back' },
+      server ? [h('button', { class: 'btn main', value: 'save' }, 'Save'), h('button', { class: 'btn', value: 'connect' }, 'Save and connect')]
+        : [h('button', { class: 'btn main', value: 'connect' }, 'Save and connect'), h('button', { class: 'btn', value: 'save' }, 'Save')],
+      cancelButton(close)),
   ], async (button) => {
-    if (!name.value.trim()) throw new Error('give the server a name');
+    if (!host.value.trim()) throw new Error('enter the address of the server');
+    if (!name.value.trim()) name.value = host.value.trim();
     id = await backend.save({
       id: server ? server.id : '', env: env(), name: name.value.trim(), host: host.value.trim(), port: Number(port.value) || 22, user: user.value.trim(),
       auth: auth(), principal: principal.value.trim(), keyFile: ownKey.value.trim(), bastion: bastion.value,
@@ -214,7 +231,6 @@ export async function edit(server, start = {}) {
   });
   if (!how) return;
   await refresh();
-  // Pressing Enter uses the form's first button, which is Save.
   if (how === 'connect') tabs.open(byID(id) ?? await backend.get(id));
   else toast(`${name.value.trim()} saved`);
 }

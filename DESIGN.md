@@ -84,7 +84,7 @@ There is no online/offline indicator. It would mean probing every server, which 
 
 ## The app
 
-`zapssh-desktop` is the same program with a page as its window. The layout follows MobaXterm: servers on the left, sessions in tabs on the right.
+`zapssh-desktop` is the same program with a page as its window. The layout follows MobaXterm: servers on the left, sessions in tabs on the right. Everything can be done with the keyboard, no state is shown by colour alone, and the interface can be enlarged separately from the terminal.
 
 - **Wails v3** shows the page with the web view of the system, so the program stays small and needs no browser of its own. **xterm.js** is the terminal.
 - **The page is plain JavaScript modules**, without a build step, frameworks or npm. It only collects input and shows results; `internal/app` decides.

@@ -3,18 +3,13 @@ package app
 import (
 	"bytes"
 	"context"
-	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -25,6 +20,7 @@ import (
 
 	"github.com/cheatdroit/zapssh/internal/config"
 	"github.com/cheatdroit/zapssh/internal/sshexec"
+	"github.com/cheatdroit/zapssh/internal/sshtest"
 	"github.com/cheatdroit/zapssh/internal/tty"
 	"github.com/cheatdroit/zapssh/internal/vault"
 )
@@ -40,196 +36,6 @@ func TestMain(m *testing.M) {
 		os.Exit(code)
 	}
 	os.Exit(m.Run())
-}
-
-func newSigner(t *testing.T) ssh.Signer {
-	t.Helper()
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s, err := ssh.NewSignerFromKey(priv)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
-}
-
-func authorizedKey(k ssh.PublicKey) string {
-	return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(k)))
-}
-
-type sshServer struct {
-	password atomic.Value // string; set to accept password logins
-	keyboard atomic.Bool  // ask for it with keyboard-interactive instead
-	both     atomic.Bool  // or offer both ways, like many real servers
-	key      ssh.PublicKey
-	tries    atomic.Int32
-	logins   atomic.Int32
-
-	port     int
-	hostKey  string
-	sessions atomic.Int32
-	forwards atomic.Int32
-}
-
-// startSSH accepts certificates from ca that name principal.
-func startSSH(t *testing.T, ca ssh.PublicKey, principal string) *sshServer {
-	t.Helper()
-	host := newSigner(t)
-	srv := &sshServer{hostKey: authorizedKey(host.PublicKey())}
-	cfg := &ssh.ServerConfig{PublicKeyCallback: func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
-		if srv.key != nil && bytes.Equal(key.Marshal(), srv.key.Marshal()) {
-			return &ssh.Permissions{Extensions: map[string]string{"permit-port-forwarding": ""}}, nil
-		}
-		cert, ok := key.(*ssh.Certificate)
-		if !ok || !bytes.Equal(cert.SignatureKey.Marshal(), ca.Marshal()) {
-			return nil, errors.New("not a certificate from the trusted CA")
-		}
-		if err := (&ssh.CertChecker{}).CheckCert(principal, cert); err != nil {
-			return nil, err
-		}
-		return &cert.Permissions, nil
-	}}
-	check := func(pw string) (*ssh.Permissions, error) {
-		srv.tries.Add(1)
-		if want, _ := srv.password.Load().(string); want == "" || pw != want {
-			return nil, errors.New("wrong password")
-		}
-		return &ssh.Permissions{Extensions: map[string]string{"permit-port-forwarding": ""}}, nil
-	}
-	byPassword := func(_ ssh.ConnMetadata, pw []byte) (*ssh.Permissions, error) { return check(string(pw)) }
-	byKeyboard := func(_ ssh.ConnMetadata, ask ssh.KeyboardInteractiveChallenge) (*ssh.Permissions, error) {
-		a, err := ask("", "", []string{"Password: "}, []bool{false})
-		if err != nil || len(a) != 1 {
-			return nil, errors.New("no answer")
-		}
-		return check(a[0])
-	}
-	cfg.AddHostKey(host)
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { l.Close() })
-	srv.port = l.Addr().(*net.TCPAddr).Port
-	go func() {
-		for {
-			c, err := l.Accept()
-			if err != nil {
-				return
-			}
-			offer := *cfg
-			if !srv.keyboard.Load() || srv.both.Load() {
-				offer.PasswordCallback = byPassword
-			}
-			if srv.keyboard.Load() {
-				offer.KeyboardInteractiveCallback = byKeyboard
-			}
-			go srv.serve(c, &offer)
-		}
-	}()
-	return srv
-}
-
-// shell repeats what is typed until a line says exit, which ends it with 3.
-func shell(ch ssh.Channel) {
-	defer ch.Close()
-	fmt.Fprint(ch, "$ ")
-	var line []byte
-	for b := make([]byte, 1); ; {
-		if _, err := ch.Read(b); err != nil {
-			return
-		}
-		if b[0] != '\r' {
-			line = append(line, b[0])
-			_, _ = ch.Write(b)
-			continue
-		}
-		if string(line) == "exit" {
-			fmt.Fprint(ch, "\r\nlogout\r\n")
-			_, _ = ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Code uint32 }{3}))
-			return
-		}
-		fmt.Fprintf(ch, "\r\nran: %s\r\n$ ", line)
-		line = nil
-	}
-}
-
-func (srv *sshServer) serve(c net.Conn, cfg *ssh.ServerConfig) {
-	conn, chans, reqs, err := ssh.NewServerConn(c, cfg)
-	if err != nil {
-		c.Close()
-		return
-	}
-	defer conn.Close()
-	srv.logins.Add(1)
-	go ssh.DiscardRequests(reqs)
-	for nc := range chans {
-		switch nc.ChannelType() {
-		case "session":
-			ch, creqs, err := nc.Accept()
-			if err != nil {
-				return
-			}
-			go func() {
-				for r := range creqs {
-					if r.Type == "pty-req" || r.Type == "window-change" {
-						r.Reply(true, nil)
-						continue
-					}
-					if r.Type == "shell" {
-						srv.sessions.Add(1)
-						r.Reply(true, nil)
-						go shell(ch)
-						continue
-					}
-					if r.Type != "exec" {
-						r.Reply(false, nil)
-						continue
-					}
-					srv.sessions.Add(1)
-					r.Reply(true, nil)
-					var p struct{ Command string }
-					_ = ssh.Unmarshal(r.Payload, &p)
-					fmt.Fprint(ch, "ran: "+p.Command)
-					var code uint32
-					if n, err := strconv.Atoi(strings.TrimPrefix(p.Command, "exit ")); err == nil {
-						code = uint32(n)
-					}
-					ch.SendRequest("exit-status", false, ssh.Marshal(struct{ Code uint32 }{code}))
-					ch.Close()
-				}
-			}()
-		case "direct-tcpip":
-			if _, ok := conn.Permissions.Extensions["permit-port-forwarding"]; !ok {
-				nc.Reject(ssh.Prohibited, "forwarding not permitted")
-				continue
-			}
-			var p struct {
-				Host   string
-				Port   uint32
-				Origin string
-				OPort  uint32
-			}
-			_ = ssh.Unmarshal(nc.ExtraData(), &p)
-			out, err := net.Dial("tcp", net.JoinHostPort(p.Host, strconv.Itoa(int(p.Port))))
-			if err != nil {
-				nc.Reject(ssh.ConnectionFailed, err.Error())
-				continue
-			}
-			srv.forwards.Add(1)
-			ch, creqs, err := nc.Accept()
-			if err != nil {
-				return
-			}
-			go ssh.DiscardRequests(creqs)
-			go func() { io.Copy(ch, out); ch.Close() }()
-			go func() { io.Copy(out, ch); out.Close() }()
-		default:
-			nc.Reject(ssh.UnknownChannelType, "")
-		}
-	}
 }
 
 type fakeVault struct {
@@ -348,7 +154,7 @@ func (v *fakeVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type world struct {
 	stop         func()
 	vault        *fakeVault
-	web, bastion *sshServer
+	web, bastion *sshtest.Server
 	cfg          config.Config
 }
 
@@ -362,14 +168,14 @@ func setup(t *testing.T) *world {
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache) // Linux
 	t.Setenv("LocalAppData", cache)   // Windows
-	ca := newSigner(t)
+	ca := sshtest.NewSigner(t)
 	w := &world{
-		web:     startSSH(t, ca.PublicKey(), "uat-deploy"),
-		bastion: startSSH(t, ca.PublicKey(), "uat-bastion"),
+		web:     sshtest.Start(t, ca.PublicKey(), "uat-deploy"),
+		bastion: sshtest.Start(t, ca.PublicKey(), "uat-bastion"),
 	}
-	server := func(s *sshServer, principal string, extra map[string]any) map[string]any {
-		m := map[string]any{"host": "127.0.0.1", "port": s.port, "user": "deploy",
-			"auth": "certificate", "principal": principal, "host_key": s.hostKey}
+	server := func(s *sshtest.Server, principal string, extra map[string]any) map[string]any {
+		m := map[string]any{"host": "127.0.0.1", "port": s.Port, "user": "deploy",
+			"auth": "certificate", "principal": principal, "host_key": s.HostKey}
 		for k, v := range extra {
 			m[k] = v
 		}
@@ -384,7 +190,7 @@ func setup(t *testing.T) *world {
 				"inside":  server(w.web, "uat-deploy", map[string]any{"bastion": "gateway"}),
 				"gateway": server(w.bastion, "uat-bastion", map[string]any{"role": "uat-bastion"}),
 				"wrong":   server(w.web, "someone-else", nil),
-				"badkey":  server(w.web, "uat-deploy", map[string]any{"host_key": w.bastion.hostKey}),
+				"badkey":  server(w.web, "uat-deploy", map[string]any{"host_key": w.bastion.HostKey}),
 				"norole":  server(w.web, "uat-deploy", map[string]any{"role": "production"}),
 			}},
 		}}
@@ -459,8 +265,8 @@ func TestConnectThroughBastion(t *testing.T) {
 	if err != nil || code != 0 || out != "ran: hello" {
 		t.Fatalf("code %d, output %q, err %v, stderr %s", code, out, err, stderr)
 	}
-	if w.bastion.forwards.Load() != 1 || w.bastion.sessions.Load() != 0 {
-		t.Errorf("bastion: %d forwards, %d sessions; want 1 and 0", w.bastion.forwards.Load(), w.bastion.sessions.Load())
+	if w.bastion.Forwards.Load() != 1 || w.bastion.Sessions.Load() != 0 {
+		t.Errorf("bastion: %d forwards, %d sessions; want 1 and 0", w.bastion.Forwards.Load(), w.bastion.Sessions.Load())
 	}
 }
 
@@ -473,7 +279,7 @@ func TestRefusals(t *testing.T) {
 	if code, _, stderr, err := run(t, a, "badkey", "x"); err != nil || code != 255 || !strings.Contains(stderr, "Host key verification failed") {
 		t.Errorf("changed host key: code %d, err %v, stderr %s", code, err, stderr)
 	}
-	if w.web.sessions.Load() != 0 {
+	if w.web.Sessions.Load() != 0 {
 		t.Error("a refused connection still ran a command")
 	}
 	for name, want := range map[string]string{

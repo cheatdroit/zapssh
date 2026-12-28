@@ -17,7 +17,37 @@ jobs:
       # The tests run the real ssh client, which is the point on Windows.
       - run: ssh -V
       - run: go vet ./...
+      - run: go vet -tags desktop,purego,uitest ./cmd/...
       - run: go test -timeout 4m ./...
+
+  # Uses the app on Windows as a person would, and keeps pictures of it.
+  app:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env: { ZAPSSH_CONFIG: "${{ github.workspace }}\\test\\config.yaml", UI_TEST_DEBUGGER: "127.0.0.1:9333", UI_TEST_PICTURES: "${{ github.workspace }}\\pictures" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with: { go-version-file: go.mod }
+      - run: go build -tags production -ldflags "-H windowsgui" ./cmd/zapssh-desktop
+      - run: |
+          $key = 'HKCU:\Software\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Force $key | Out-Null
+          Set-ItemProperty $key zapssh-desktop.exe '--remote-debugging-port=9333'
+          New-Item -ItemType Directory pictures | Out-Null
+          $app = Start-Process ./zapssh-desktop.exe -PassThru
+          go test -tags uitest -run TestUI -v ./cmd/zapssh-desktop
+          $code = $LASTEXITCODE
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $size = [Windows.Forms.SystemInformation]::VirtualScreen.Size
+          $picture = New-Object Drawing.Bitmap $size.Width, $size.Height
+          [Drawing.Graphics]::FromImage($picture).CopyFromScreen(0, 0, 0, 0, $size)
+          $picture.Save("$env:UI_TEST_PICTURES\screen.png")
+          if ($app.HasExited) { throw "the app ended with $($app.ExitCode)" }
+          exit $code
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: app-pictures, path: pictures, retention-days: 3 }
 
   checks:
     runs-on: ubuntu-latest
@@ -28,9 +58,9 @@ jobs:
         with: { go-version-file: go.mod }
       - run: test -z "$(gofmt -l .)"
       - run: go mod tidy -diff
-      - run: go test -race ./internal/pane ./internal/tui ./internal/tty ./internal/keychain
+      - run: go test -race ./internal/desktop ./internal/pane ./internal/tui ./internal/tty ./internal/keychain
       - name: Known vulnerabilities
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -tags desktop,purego ./...
 
   demo:
     runs-on: ubuntu-latest
@@ -71,6 +101,7 @@ jobs:
           name: dist
           path: |
             dist/zapssh_*
+            dist/zapssh-desktop_*
             dist/checksums.txt
             dist/install.*
             !dist/*/
@@ -94,6 +125,9 @@ jobs:
           ~/.local/bin/zapssh --version
           sudo apt-get install -y ./dist/zapssh_linux_amd64.deb
           /usr/bin/zapssh --version
+          sudo apt-get update
+          sudo apt-get install -y xvfb ./dist/zapssh-desktop_linux_amd64.deb
+          timeout 10 xvfb-run dbus-run-session /usr/bin/zapssh-desktop || test $? = 124 # still open after 10 seconds
       # Windows PowerShell 5.1, because that is what Windows comes with.
       - if: runner.os == 'Windows'
         shell: powershell
@@ -104,6 +138,11 @@ jobs:
           Get-Content -Raw dist/install.ps1 | Invoke-Expression
           zapssh --version
           if ($LASTEXITCODE) { exit 1 }
+          $app = Start-Process "$env:LOCALAPPDATA\Programs\zapssh\zapssh-desktop.exe" -PassThru
+          Start-Sleep 5
+          if ($app.HasExited) { throw "the app ended with $($app.ExitCode)" }
+          # Installing again replaces it while it runs.
           Get-Content -Raw dist/install.ps1 | Invoke-Expression
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\zapssh.lnk")) { throw 'not in the Start menu' }
           $path = (Get-Item HKCU:\Environment).GetValue('Path', '', 'DoNotExpandEnvironmentNames')
           if (@($path -split ';' | Where-Object { $_ -like '*\Programs\zapssh' }).Count -ne 1) { throw "PATH: $path" }

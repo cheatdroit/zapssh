@@ -14,6 +14,7 @@ import (
 
 	"github.com/cheatdroit/zapssh/internal/inventory"
 	"github.com/cheatdroit/zapssh/internal/keychain"
+	"github.com/cheatdroit/zapssh/internal/sshtest"
 	"github.com/cheatdroit/zapssh/internal/vault"
 )
 
@@ -34,9 +35,9 @@ func (p *person) ask(prompt string, _ bool) (string, error) {
 	return "", errors.New("unexpected question: " + prompt)
 }
 
-func (w *world) personal(name string, s *sshServer, bastion string) inventory.Server {
-	return inventory.Server{Env: inventory.Personal, Name: name, Host: "127.0.0.1", Port: s.port,
-		User: "deploy", Auth: inventory.AuthPassword, HostKey: s.hostKey, Bastion: bastion}
+func (w *world) personal(name string, s *sshtest.Server, bastion string) inventory.Server {
+	return inventory.Server{Env: inventory.Personal, Name: name, Host: "127.0.0.1", Port: s.Port,
+		User: "deploy", Auth: inventory.AuthPassword, HostKey: s.HostKey, Bastion: bastion}
 }
 
 func add(t *testing.T, a *App, s inventory.Server, cred *vault.Credential) {
@@ -58,8 +59,8 @@ func wantOK(t *testing.T, a *App, name string) string {
 func TestPasswordIsAskedOnce(t *testing.T) {
 	for _, keyboard := range []bool{false, true} {
 		w := setup(t)
-		w.web.password.Store("s3cret %h $(x) \"'")
-		w.web.keyboard.Store(keyboard)
+		w.web.Password.Store("s3cret %h $(x) \"'")
+		w.web.Keyboard.Store(keyboard)
 		a := open(t) // no Vault login at all
 		add(t, a, w.personal("nas", w.web, ""), nil)
 		p := &person{answers: map[string][]string{"Password for deploy@127.0.0.1 (personal/nas)": {"s3cret %h $(x) \"'"}}}
@@ -76,9 +77,9 @@ func TestPasswordIsAskedOnce(t *testing.T) {
 
 func TestWrongPasswordIsNeverSaved(t *testing.T) {
 	w := setup(t)
-	w.web.password.Store("right")
-	w.web.keyboard.Store(true)
-	w.web.both.Store(true)
+	w.web.Password.Store("right")
+	w.web.Keyboard.Store(true)
+	w.web.Both.Store(true)
 	a := open(t)
 	s := w.personal("nas", w.web, "")
 	add(t, a, s, nil)
@@ -86,8 +87,8 @@ func TestWrongPasswordIsNeverSaved(t *testing.T) {
 	if code, _, _, err := run(t, a, "nas", "hi"); err != nil || code != 255 {
 		t.Fatalf("code %d, %v", code, err)
 	}
-	if w.web.tries.Load() != passwordTries {
-		t.Errorf("%d tries reached the server, want %d", w.web.tries.Load(), passwordTries)
+	if w.web.Tries.Load() != passwordTries {
+		t.Errorf("%d tries reached the server, want %d", w.web.Tries.Load(), passwordTries)
 	}
 	if _, err := keychain.Get(passwordKey(s)); !errors.Is(err, keychain.ErrNotFound) {
 		t.Errorf("a wrong password was saved: %v", err)
@@ -102,7 +103,7 @@ func TestWrongPasswordIsNeverSaved(t *testing.T) {
 	}
 
 	// The server's password changes: ask again and replace the saved one.
-	w.web.password.Store("new")
+	w.web.Password.Store("new")
 	if code, _, _, err := run(t, open(t), "nas", "hi"); code == 0 && err == nil {
 		t.Error("connected with an outdated password")
 	}
@@ -121,8 +122,8 @@ func TestWrongPasswordIsNeverSaved(t *testing.T) {
 
 func TestPasswordThroughBastion(t *testing.T) {
 	w := setup(t)
-	w.web.password.Store("inner")
-	w.bastion.password.Store("outer")
+	w.web.Password.Store("inner")
+	w.bastion.Password.Store("outer")
 	a := open(t)
 	add(t, a, w.personal("gate", w.bastion, ""), nil)
 	add(t, a, w.personal("db", w.web, "gate"), nil)
@@ -133,7 +134,7 @@ func TestPasswordThroughBastion(t *testing.T) {
 		t.Errorf("questions: %q", p.asked)
 	}
 	wantOK(t, open(t), "db")
-	if w.bastion.forwards.Load() == 0 {
+	if w.bastion.Forwards.Load() == 0 {
 		t.Error("the bastion was not used")
 	}
 }
@@ -142,7 +143,7 @@ func TestPasswordThroughBastion(t *testing.T) {
 // is asked for or sent.
 func TestUnknownServerIsConfirmedFirst(t *testing.T) {
 	w := setup(t)
-	w.web.password.Store("right")
+	w.web.Password.Store("right")
 	a := open(t)
 	s := w.personal("nas", w.web, "")
 	s.HostKey = ""
@@ -155,7 +156,7 @@ func TestUnknownServerIsConfirmedFirst(t *testing.T) {
 	if code, _, _, err := run(t, a, "nas", "hi"); err != nil || code != 255 {
 		t.Fatalf("code %d, %v", code, err)
 	}
-	if w.web.tries.Load() != 0 {
+	if w.web.Tries.Load() != 0 {
 		t.Error("the password was sent to an unconfirmed server")
 	}
 	if len(p.asked) != 1 || !strings.Contains(p.asked[0], "fingerprint") {
@@ -165,18 +166,18 @@ func TestUnknownServerIsConfirmedFirst(t *testing.T) {
 
 func TestChangedAddressDoesNotReusePassword(t *testing.T) {
 	w := setup(t)
-	w.web.password.Store("right")
+	w.web.Password.Store("right")
 	a := open(t)
 	add(t, a, w.personal("nas", w.web, ""), nil)
 	a.ask = (&person{answers: map[string][]string{"Password for": {"right"}}}).ask
 	wantOK(t, a, "nas")
 	if err := a.Edit(t.Context(), inventory.Personal, "nas", nil, func(s *inventory.Server) {
-		s.Port, s.HostKey = w.bastion.port, w.bastion.hostKey
+		s.Port, s.HostKey = w.bastion.Port, w.bastion.HostKey
 	}); err != nil {
 		t.Fatal(err)
 	}
 	_, _, _, err := run(t, open(t), "nas", "hi")
-	if err == nil || w.bastion.tries.Load() != 0 {
+	if err == nil || w.bastion.Tries.Load() != 0 {
 		t.Errorf("the saved password went to another server: %v", err)
 	}
 }
@@ -184,7 +185,7 @@ func TestChangedAddressDoesNotReusePassword(t *testing.T) {
 func TestStoredInVault(t *testing.T) {
 	w := setup(t)
 	a := w.login(t)
-	w.web.password.Store("from-vault")
+	w.web.Password.Store("from-vault")
 	shared := func(name, auth string, bastion string) inventory.Server {
 		s := w.personal(name, w.web, bastion)
 		s.Env, s.Auth = "uat", auth
@@ -197,10 +198,10 @@ func TestStoredInVault(t *testing.T) {
 	wantOK(t, a, "deep")
 
 	w.vault.creds["uat/old"] = map[string]any{"password": "outdated"}
-	before := w.web.tries.Load()
+	before := w.web.Tries.Load()
 	code, _, notes, err := run(t, a, "old", "hi")
-	if err != nil || code != 255 || !strings.Contains(notes, "out of date") || w.web.tries.Load() != before+1 {
-		t.Errorf("outdated: code %d, err %v, tries %d, %s", code, err, w.web.tries.Load()-before, notes)
+	if err != nil || code != 255 || !strings.Contains(notes, "out of date") || w.web.Tries.Load() != before+1 {
+		t.Errorf("outdated: code %d, err %v, tries %d, %s", code, err, w.web.Tries.Load()-before, notes)
 	}
 
 	_, priv, _ := ed25519.GenerateKey(rand.Reader)
@@ -209,7 +210,7 @@ func TestStoredInVault(t *testing.T) {
 		t.Fatal(err)
 	}
 	signer, _ := ssh.NewSignerFromKey(priv)
-	w.web.key = signer.PublicKey()
+	w.web.Key = signer.PublicKey()
 	add(t, a, shared("keyed", inventory.AuthVaultKey, ""), &vault.Credential{PrivateKey: string(pem.EncodeToMemory(block)), Passphrase: "phrase"})
 	wantOK(t, a, "keyed")
 
@@ -233,7 +234,7 @@ func TestOwnKeyFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	signer, _ := ssh.NewSignerFromKey(priv)
-	w.web.key = signer.PublicKey()
+	w.web.Key = signer.PublicKey()
 	path := filepath.Join(t.TempDir(), "my key 100%.pem")
 	if err := os.WriteFile(path, pem.EncodeToMemory(block), 0o600); err != nil {
 		t.Fatal(err)

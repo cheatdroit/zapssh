@@ -128,13 +128,13 @@ func TestStaleCopyIsNotTrusted(t *testing.T) {
 
 	// A changed bastion counts as a change too.
 	mustList(t, a, true)
-	w.uat()["gateway"].(map[string]any)["host_key"] = w.web.hostKey
+	w.uat()["gateway"].(map[string]any)["host_key"] = w.web.HostKey
 	if code, _, stderr, err := run(t, a, "inside", "hi"); err != nil || code != 255 || !strings.Contains(stderr, "Host key verification failed") {
 		t.Errorf("changed bastion: code %d, err %v, %s", code, err, stderr)
 	}
 
 	mustList(t, a, true)
-	before := w.web.sessions.Load()
+	before := w.web.Sessions.Load()
 	delete(w.uat(), "web")
 	if _, _, _, err := run(t, a, "web", "hi"); !errors.Is(err, errNoServer) {
 		t.Errorf("removed server: %v", err)
@@ -145,7 +145,7 @@ func TestStaleCopyIsNotTrusted(t *testing.T) {
 	if _, _, _, err := run(t, a, "uat/wrong", "hi"); err == nil || !strings.Contains(err.Error(), "isn't allowed to use uat") {
 		t.Errorf("access removed: %v", err)
 	}
-	if w.web.sessions.Load() != before {
+	if w.web.Sessions.Load() != before {
 		t.Error("a refused connection still ran a command")
 	}
 	if _, _, ok := a.copy.load(); ok {

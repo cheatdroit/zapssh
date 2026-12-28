@@ -67,7 +67,7 @@ func (p *typist) typeAt(want, line string) {
 // The TUI's way of connecting: ssh runs in a pane and passwords are typed there.
 func TestConnectInPane(t *testing.T) {
 	w := setup(t)
-	w.web.password.Store("s3cret")
+	w.web.Password.Store("s3cret")
 	a := open(t)
 	s := w.personal("nas", w.web, "")
 	add(t, a, s, nil)
@@ -96,7 +96,7 @@ func TestConnectInPane(t *testing.T) {
 		case r := <-done:
 			return p, r.out, r.err
 		case <-time.After(15 * time.Second):
-			t.Errorf("did not end, %d sessions on the server:\n%s", w.web.sessions.Load(), p.screen())
+			t.Errorf("did not end, %d sessions on the server:\n%s", w.web.Sessions.Load(), p.screen())
 			p.Close()
 			r := <-done
 			return p, r.out, r.err

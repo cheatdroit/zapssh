@@ -8,9 +8,15 @@ mkdir -p build
 repo=${GITHUB_REPOSITORY:-cheatdroit/zapssh}
 for f in install.sh install.ps1; do sed "s|@REPO@|$repo|g" "scripts/$f" > "build/$f"; done
 
+# What each system gets beside the programs.
+rm -rf build/linux build/windows
+mkdir -p build/linux
+cp scripts/zapssh.desktop build/linux/
+cp cmd/zapssh-desktop/winres/icon.png build/linux/zapssh.png
+
 # The licenses of everything compiled into zapssh, on either system.
 modules=$(for os in linux windows; do
-  GOOS=$os go list -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' ./cmd/zapssh
+  CGO_ENABLED=0 GOOS=$os go list -tags desktop,purego,production -deps -f '{{with .Module}}{{if not .Main}}{{.Path}} {{.Version}} {{.Dir}}{{end}}{{end}}' ./cmd/...
 done | sort -u)
 {
   echo "zapssh includes the following software."
@@ -22,4 +28,6 @@ done | sort -u)
   done
   printf '\n\n======== Go standard library ========\n\n'
   cat "$(go env GOROOT)/LICENSE"
+  printf '\n\n======== xterm.js ========\nSource: https://github.com/xtermjs/xterm.js\n\n'
+  cat internal/desktop/web/vendor/LICENSE
 } > build/THIRD_PARTY_LICENSES

@@ -6,26 +6,48 @@ before:
     - sh scripts/prepare-release.sh
 
 builds:
-  - main: ./cmd/zapssh
+  - id: zapssh
+    main: ./cmd/zapssh
     env: [CGO_ENABLED=0]
     goos: [linux, windows]
     goarch: [amd64, arm64]
     flags: [-trimpath]
     ldflags: ["-s -w -X github.com/cheatdroit/zapssh/internal/cli.Version={{ .Version }}"]
     mod_timestamp: "{{ .CommitTimestamp }}"
+  - &desktop
+    id: desktop-windows
+    main: ./cmd/zapssh-desktop
+    binary: zapssh-desktop
+    env: [CGO_ENABLED=0]
+    goos: [windows]
+    goarch: [amd64, arm64]
+    flags: [-trimpath, -tags=production]
+    ldflags: ["-s -w -H windowsgui -X main.version={{ .Version }}"]
+    mod_timestamp: "{{ .CommitTimestamp }}"
+  - <<: *desktop
+    id: desktop-linux
+    goos: [linux]
+    flags: [-trimpath, "-tags=production,desktop,purego"]
+    ldflags: ["-s -w -X main.version={{ .Version }}"]
 
 # Names carry no version, so links to the latest release never change.
 archives:
-  - name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+  - ids: [zapssh, desktop-windows, desktop-linux]
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
     formats: [tar.gz]
     format_overrides: [{ goos: windows, formats: [zip] }]
     files:
       - LICENSE
       - README.md
       - { src: build/THIRD_PARTY_LICENSES, strip_parent: true }
+      - { src: "build/{{ .Os }}/*", strip_parent: true }
 
 nfpms:
-  - file_name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
+  - &package
+    id: zapssh
+    ids: [zapssh]
+    package_name: zapssh
+    file_name_template: "{{ .PackageName }}_{{ .Os }}_{{ .Arch }}"
     formats: [deb, rpm]
     maintainer: The zapssh authors
     description: Fast SSH for teams that keep access in Vault or OpenBao
@@ -36,6 +58,20 @@ nfpms:
     overrides:
       deb: { dependencies: [openssh-client] }
       rpm: { dependencies: [openssh-clients] }
+  # On its own, so that zapssh can be installed on computers without a desktop.
+  - <<: *package
+    id: desktop
+    ids: [desktop-linux]
+    package_name: zapssh-desktop
+    description: Fast SSH for teams that keep access in Vault or OpenBao, in a window of its own
+    contents:
+      - { src: LICENSE, dst: /usr/share/doc/zapssh-desktop/LICENSE }
+      - { src: build/THIRD_PARTY_LICENSES, dst: /usr/share/doc/zapssh-desktop/THIRD_PARTY_LICENSES }
+      - { src: build/linux/zapssh.desktop, dst: /usr/share/applications/zapssh.desktop }
+      - { src: build/linux/zapssh.png, dst: /usr/share/icons/hicolor/256x256/apps/zapssh.png }
+    overrides:
+      deb: { dependencies: [openssh-client, libwebkitgtk-6.0-4] }
+      rpm: { dependencies: [openssh-clients, webkitgtk6.0] }
 
 checksum:
   name_template: checksums.txt

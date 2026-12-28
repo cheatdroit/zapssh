@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=zapssh
+Comment=Fast SSH for teams that keep access in Vault or OpenBao
+Exec=zapssh-desktop
+Icon=zapssh
+Terminal=false
+Categories=Network;RemoteAccess;System;
+Keywords=ssh;terminal;vault;openbao;server;
+StartupWMClass=zapssh

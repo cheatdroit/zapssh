@@ -12,6 +12,13 @@ fetch() { # url file
   else fail "curl or wget is needed"; fi || fail "could not download $1"
 }
 
+put() { # program
+  # Replacing by rename works even while the program is running.
+  cp "$tmp/$1" "$dir/.$1.new"
+  chmod 755 "$dir/.$1.new"
+  mv -f "$dir/.$1.new" "$dir/$1"
+}
+
 main() {
   [ "$(uname -s)" = Linux ] || fail "only Linux is supported here; on Windows use install.ps1"
   case $(uname -m) in
@@ -33,14 +40,20 @@ main() {
   got=$(sha256sum "$tmp/$file" | cut -d' ' -f1)
   [ -n "$want" ] && [ "$want" = "$got" ] || fail "the download is damaged: its checksum does not match. Nothing was installed."
 
-  tar -xzf "$tmp/$file" -C "$tmp" zapssh
+  tar -xzf "$tmp/$file" -C "$tmp"
   mkdir -p "$dir"
-  # Replacing by rename works even while zapssh is running.
-  cp "$tmp/zapssh" "$dir/.zapssh.new"
-  chmod 755 "$dir/.zapssh.new"
-  mv -f "$dir/.zapssh.new" "$dir/zapssh"
-
+  put zapssh
   echo "Installed $("$dir/zapssh" --version) in $dir"
+  if [ -f "$tmp/zapssh-desktop" ] && [ -n "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+    put zapssh-desktop
+    data=${XDG_DATA_HOME:-$HOME/.local/share}
+    mkdir -p "$data/applications" "$data/icons/hicolor/256x256/apps"
+    cp "$tmp/zapssh.png" "$data/icons/hicolor/256x256/apps/"
+    sed "s|^Exec=.*|Exec=\"$dir/zapssh-desktop\"|" "$tmp/zapssh.desktop" > "$data/applications/zapssh.desktop"
+    echo "The app is in your applications menu: zapssh"
+    PATH="$PATH:/sbin:/usr/sbin" ldconfig -p 2>/dev/null | grep -q libwebkitgtk-6.0.so.4 ||
+      echo "It also needs WebKitGTK 6.0. Install the package libwebkitgtk-6.0-4 (Debian, Ubuntu) or webkitgtk6.0 (Fedora)."
+  fi
   command -v ssh >/dev/null || echo "zapssh also needs OpenSSH. Install the package openssh-client (Debian, Ubuntu) or openssh-clients (Fedora, RHEL)."
   case ":$PATH:" in
     *":$dir:"*) ;;

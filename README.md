@@ -1,18 +1,21 @@
 # zapssh
 
+![Two servers side by side in the zapssh app](docs/app.png)
+
 Fast SSH for teams that keep access in HashiCorp Vault or OpenBao. Log in once, see the servers you may use, and connect. No shared keys, no server passwords, and no separate `vault` CLI.
 
 - **Without Vault:** type a server's password once. After that, zapssh logs you in.
 - **With Vault or OpenBao:** log in once in the morning. Your team's servers appear, and connecting needs nothing more for 8 hours.
-- **Fast:** the list opens in about 30 ms, and going back to a server you just used takes about 20 ms on Linux.
+- **An app, a terminal window and commands:** use whichever you like. They share the same servers and logins.
+- **Fast:** in a terminal, the list opens in about 30 ms, and going back to a server you just used takes about 20 ms on Linux.
 
-**Status: early development.** All automatic tests pass on Linux and Windows. On Windows, nobody has used the window by hand yet.
+**Status: early development.** The app is new. It has no file browser and no tunnels yet; both are next.
 
 ## Install
 
 zapssh needs OpenSSH 8.4 or newer, which Linux and current Windows include. Neither installer needs administrator rights.
 
-These commands work once the first version is released. Until then, build it as in [Try the demo](#try-the-demo).
+These commands work once the first full version is released. Until then, take a test version from the [releases page](https://github.com/cheatdroit/zapssh/releases) or build it as in [Try the demo](#try-the-demo).
 
 Linux:
 
@@ -26,7 +29,11 @@ Windows, in PowerShell:
 irm https://github.com/cheatdroit/zapssh/releases/latest/download/install.ps1 | iex
 ```
 
-There are also `.deb`, `.rpm` and plain archives on the [releases page](https://github.com/cheatdroit/zapssh/releases). To update, install again.
+Then open **zapssh** from the Start menu or your applications menu.
+
+The app shows its page with a part of the system: WebView2, which current Windows includes, or WebKitGTK 6.0 on Linux (the package `libwebkitgtk-6.0-4` on Debian and Ubuntu, `webkitgtk6.0` on Fedora).
+
+There are also plain archives and `.deb` and `.rpm` packages on the [releases page](https://github.com/cheatdroit/zapssh/releases). The package `zapssh-desktop` is the app, and `zapssh` has the commands. To update, install again.
 
 To check that a file you downloaded was built from this source:
 
@@ -34,9 +41,30 @@ To check that a file you downloaded was built from this source:
 gh attestation verify zapssh_linux_amd64.deb --repo cheatdroit/zapssh
 ```
 
-To uninstall, run `zapssh logout`, then delete `~/.local/bin/zapssh` on Linux or `%LocalAppData%\Programs\zapssh` on Windows. Your settings and personal servers are in `~/.config/zapssh` or `%AppData%\zapssh`.
+To uninstall, run `zapssh logout`, then delete `~/.local/bin/zapssh`, `~/.local/bin/zapssh-desktop` and `~/.local/share/applications/zapssh.desktop` on Linux, or `%LocalAppData%\Programs\zapssh`, `%LocalAppData%\zapssh` and the Start menu entry on Windows. Your settings and personal servers are in `~/.config/zapssh` or `%AppData%\zapssh`.
 
-## The window: servers on the left, sessions on the right
+## The app
+
+Click a server to connect. Right-click it to edit it, to remove it, or to open it beside the current session.
+
+- **Tabs and splits:** a tab holds up to four sessions beside each other. The button on the right of the tabs types in all of them at once.
+- **Copy and paste:** marking text copies it, and the right mouse button pastes. Pasting several lines asks first if the server would run them at once.
+- **Colours:** production servers are red, so it is harder to type in the wrong one.
+
+| Key | Action |
+|---|---|
+| Ctrl+Shift+K | Search, or type `user@host` |
+| Ctrl+Shift+N | Add a server |
+| Ctrl+Shift+D | Split the tab |
+| Ctrl+Shift+W | Close the session |
+| Ctrl+Tab, Alt+1 to Alt+9 | Change tab |
+| Ctrl+Shift+C, Ctrl+Shift+V | Copy, paste |
+| Ctrl+Shift+B | Hide or show the servers |
+| Ctrl+Plus, Ctrl+Minus | Text size |
+
+Every other key goes to the server.
+
+## In a terminal: servers on the left, sessions on the right
 
 Run `zapssh` on its own:
 
@@ -145,6 +173,18 @@ Log in with username `asha` and password `demo`:
 
 ```bash
 ./zapssh connect old-01
+```
+
+To try the app with the demo, build it, start it, and sign in to `http://127.0.0.1:18200`. On Linux:
+
+```bash
+CGO_ENABLED=0 go build -tags desktop,purego,production ./cmd/zapssh-desktop
+```
+
+On Windows:
+
+```powershell
+go build -tags production -ldflags "-H windowsgui" ./cmd/zapssh-desktop
 ```
 
 `asha` has no production access, so Vault refuses this:

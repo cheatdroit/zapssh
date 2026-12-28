@@ -31,11 +31,29 @@ function Install-Zapssh {
         }
         Expand-Archive $zip (Join-Path $tmp 'files')
         New-Item -ItemType Directory -Force $dir | Out-Null
-        Copy-Item -Force (Join-Path $tmp 'files/zapssh.exe') $dir
+        Get-ChildItem $dir -Filter '*.old' | Remove-Item -Force -ErrorAction SilentlyContinue
+        foreach ($exe in 'zapssh.exe', 'zapssh-desktop.exe') {
+            $new = Join-Path $tmp "files/$exe"
+            $old = Join-Path $dir $exe
+            if (-not (Test-Path $new)) { continue } # versions before the app
+            # Windows can't replace a program that is running, but can rename it.
+            if (Test-Path $old) { Move-Item $old "$old.$([Guid]::NewGuid()).old" }
+            Copy-Item $new $dir
+        }
+        Get-ChildItem $dir -Filter '*.old' | Remove-Item -Force -ErrorAction SilentlyContinue
     } finally {
         Remove-Item -Recurse -Force $tmp
     }
     Write-Host "Installed $(& (Join-Path $dir 'zapssh.exe') --version) in $dir"
+
+    $app = Join-Path $dir 'zapssh-desktop.exe'
+    if (Test-Path $app) {
+        $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'zapssh.lnk'))
+        $link.TargetPath = $app
+        $link.Description = 'Fast SSH for teams that keep access in Vault or OpenBao'
+        $link.Save()
+        Write-Host 'The app is in your Start menu: zapssh'
+    }
 
     # Read and write PATH in the registry unexpanded. The simpler .NET call
     # would replace entries such as %USERPROFILE% with their current value.
@@ -46,7 +64,7 @@ function Install-Zapssh {
         Set-ItemProperty 'HKCU:\Environment' Path $new -Type ExpandString
         # Setting any variable this way tells running programs about the change.
         [Environment]::SetEnvironmentVariable('ZAPSSH_INSTALLER', $null, 'User')
-        Write-Host 'Open a new terminal to run it by name: zapssh'
+        Write-Host 'To use it in a terminal, open a new one and run: zapssh'
     }
     if (($env:Path -split ';') -notcontains $dir) { $env:Path += ";$dir" }
 

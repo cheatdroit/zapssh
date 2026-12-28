@@ -49,15 +49,15 @@ func TestReuseShared(t *testing.T) {
 	if best > 50*time.Millisecond {
 		t.Errorf("reconnecting took %v", best)
 	}
-	if w.vault.requests.Load() != n || w.web.logins.Load() != 1 {
-		t.Errorf("not reused: %d requests, %d logins", w.vault.requests.Load()-n, w.web.logins.Load())
+	if w.vault.requests.Load() != n || w.web.Logins.Load() != 1 {
+		t.Errorf("not reused: %d requests, %d logins", w.vault.requests.Load()-n, w.web.Logins.Load())
 	}
 	if code, _, _, err := run(t, a, "web", "exit 7"); code != 7 || err != nil {
 		t.Errorf("exit code %d, %v", code, err)
 	}
 	wantOK(t, a, "inside") // the same server, but another route
-	if w.bastion.logins.Load() != 1 || w.web.logins.Load() != 2 {
-		t.Errorf("logins: bastion %d, web %d", w.bastion.logins.Load(), w.web.logins.Load())
+	if w.bastion.Logins.Load() != 1 || w.web.Logins.Load() != 2 {
+		t.Errorf("logins: bastion %d, web %d", w.bastion.Logins.Load(), w.web.Logins.Load())
 	}
 
 	// A changed entry must not use the old connection once it is known.
@@ -67,7 +67,7 @@ func TestReuseShared(t *testing.T) {
 		t.Errorf("changed entry reused: code %d, %v", code, err)
 	}
 
-	before := w.web.sessions.Load()
+	before := w.web.Sessions.Load()
 	if err := a.Logout(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -77,14 +77,14 @@ func TestReuseShared(t *testing.T) {
 	w.login(t)
 	mustList(t, open(t), false)
 	wantOK(t, open(t), "inside")
-	if w.bastion.logins.Load() != 2 || w.web.sessions.Load() != before+1 {
-		t.Errorf("a connection survived logout: %d bastion logins", w.bastion.logins.Load())
+	if w.bastion.Logins.Load() != 2 || w.web.Sessions.Load() != before+1 {
+		t.Errorf("a connection survived logout: %d bastion logins", w.bastion.Logins.Load())
 	}
 }
 
 func TestReusePersonal(t *testing.T) {
 	w := withReuse(t)
-	w.web.password.Store("right")
+	w.web.Password.Store("right")
 	a := open(t)
 	s := w.personal("nas", w.web, "")
 	add(t, a, s, nil)
@@ -94,8 +94,8 @@ func TestReusePersonal(t *testing.T) {
 		t.Errorf("notes %q, questions %q", notes, p.asked)
 	}
 	wantOK(t, open(t), "nas")
-	if w.web.logins.Load() != 1 {
-		t.Errorf("%d logins", w.web.logins.Load())
+	if w.web.Logins.Load() != 1 {
+		t.Errorf("%d logins", w.web.Logins.Load())
 	}
 	if err := a.Forget(s); err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestReusePersonal(t *testing.T) {
 
 func TestNewStoredPasswordEndsReuse(t *testing.T) {
 	w := withReuse(t)
-	w.web.password.Store("right")
+	w.web.Password.Store("right")
 	a := w.login(t)
 	s := w.personal("old", w.web, "")
 	s.Env, s.Auth = "uat", inventory.AuthVaultPassword
@@ -141,7 +141,7 @@ func TestReuseCanBeTurnedOff(t *testing.T) {
 	mustList(t, a, false)
 	wantOK(t, a, "web")
 	wantOK(t, a, "web")
-	if w.web.logins.Load() != 2 {
-		t.Errorf("%d logins", w.web.logins.Load())
+	if w.web.Logins.Load() != 2 {
+		t.Errorf("%d logins", w.web.Logins.Load())
 	}
 }

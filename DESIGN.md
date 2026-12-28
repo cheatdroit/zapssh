@@ -26,11 +26,11 @@ The closest existing tool is [purple](https://github.com/erickochen/purple), whi
 | Vault/OpenBao login with username and password | OIDC login (first item for v0.2), LDAP, AppRole |
 | One login lasting up to 8 hours | AWS, CyberArk and other providers |
 | Short-lived SSH certificates | Automatic credential rotation |
-| Passwords and private keys stored in Vault KV v2 | SFTP, tunnels, bulk commands |
+| Passwords and private keys stored in Vault KV v2 | File browser, tunnels |
 | Bastions (jump hosts) | Session recording, access proxy |
 | Shared server list in Vault, personal list on disk | SQLite, plugins, connection history |
 | Save a password once without Vault; existing SSH keys | macOS |
-| CLI and TUI: list, search, connect, add, edit, remove | |
+| App, CLI and TUI: list, search, connect, add, edit, remove | |
 | Windows and Linux | |
 
 ## Commands
@@ -81,6 +81,19 @@ Rules, taken from problems found in lazyssh:
 What a server prints only reaches the inner terminal. It cannot change the real one, such as its title or clipboard.
 
 There is no online/offline indicator. It would mean probing every server, which is slow and can look like a port scan.
+
+## The app
+
+`zapssh-desktop` is the same program with a page as its window. The layout follows MobaXterm: servers on the left, sessions in tabs on the right.
+
+- **Wails v3** shows the page with the web view of the system, so the program stays small and needs no browser of its own. **xterm.js** is the terminal.
+- **The page is plain JavaScript modules**, without a build step, frameworks or npm. It only collects input and shows results; `internal/app` decides.
+- **Sessions are the real `ssh`,** as in the TUI. Its output goes to the page as bytes. The page reports what it has shown, and output waits while 256 KB are unread, so a flood never blocks the window and Ctrl+C works at once.
+- **Text from servers is never HTML.** The page may load and run only its own files, and links open in the browser, after Ctrl+click.
+- **Escape codes are removed from pasted text,** because they could end the paste early and run the rest.
+- **On Linux** the app loads WebKitGTK when it starts, which lets one computer build it for every system. It needs the build tag `desktop`, so `go build ./...` works without it.
+
+Not built yet: a file browser and tunnels. RDP, VNC and X11 are not planned.
 
 ## Logging in
 
@@ -265,10 +278,12 @@ Only administrators get write access to the inventory. Whoever can edit it can p
 ## Code structure
 
 ```text
-cmd/zapssh/            entry point; also acts as the askpass helper
+cmd/zapssh/            the commands and the TUI; also acts as the askpass helper
+cmd/zapssh-desktop/    the app; the same helper, the window, and the test that uses it
 internal/cli/          Cobra commands
 internal/tui/          Bubble Tea screens
-internal/app/          everything the CLI and TUI share:
+internal/desktop/      the app: what its page may call, sessions, and the page itself (web/)
+internal/app/          everything the CLI, TUI and app share:
   app.go                 login, logout, session
   list.go, copy.go       server list and its local copy
   find.go                from a name to a server and its bastion
@@ -276,25 +291,28 @@ internal/app/          everything the CLI and TUI share:
   connect.go, reuse.go   running a session, reusing connections
   edit.go, credential.go add, edit, remove; what gets stored in Vault
   personal.go            the user's own servers
+  live.go, entry.go      what a window needs: status, and saving its form
 internal/inventory/    server entries and their validation
 internal/vault/        login, tokens, KV, signing
 internal/pane/         a terminal inside the TUI, for sessions and their questions
+internal/ptyrun/       runs a program in a terminal device, on both systems
 internal/sshexec/      temporary config, agent, askpass, running ssh
 internal/keychain/     Windows, Linux desktop and kernel keyring storage
 internal/tty/          questions at the terminal
 internal/config/       settings file
+internal/sshtest/      an SSH server for the tests
 demo/                  Docker Compose: OpenBao, a bastion and SSH servers
 ```
 
 Rules that keep it reusable:
 
-- **Dependencies point one way:** `cli` and `tui` use `app`; `app` uses the packages below it; those never use `app`.
-- **A rule lives in one place.** The CLI and TUI only collect input and show results. If both need the same decision, it belongs in `app` or `inventory`.
+- **Dependencies point one way:** `cli`, `tui` and `desktop` use `app`; `app` uses the packages below it; those never use `app`.
+- **A rule lives in one place.** The CLI, TUI and app only collect input and show results. If two of them need the same decision, it belongs in `app` or `inventory`.
 - **No abstraction before its second use.** The login methods are one `switch` in `logins.go`.
 
 There is no general provider framework yet. AWS support should shape that interface when it is actually built.
 
-**Libraries:** Go, Cobra, Bubble Tea v2, Lip Gloss v2, Bubbles v2, CVT (the terminal in each tab), `hashicorp/vault/api` (MPL-2.0), `zalando/go-keyring`, `golang.org/x/crypto/ssh`, `golang.org/x/sys`.
+**Libraries:** Go, Cobra, Bubble Tea v2, Lip Gloss v2, Bubbles v2, CVT (the terminal in each tab of the TUI), Wails v3 and xterm.js (the app), `hashicorp/vault/api` (MPL-2.0), `zalando/go-keyring`, `golang.org/x/crypto/ssh`, `golang.org/x/sys`.
 
 **License:** Apache-2.0.
 
@@ -318,6 +336,7 @@ Every failure says what happened and what to do next.
 - **TUI:** Backspace sent as both `0x08` and `0x7f` must delete a character in every field.
 - **Terminal prompts:** an interrupted question must stop reading and restore the terminal, or it takes keys meant for the TUI.
 - **Speed:** the limits in [Speed](#speed).
+- **The app:** `TestUI` in `cmd/zapssh-desktop` uses the real program on Windows: it adds a server, answers the questions, types, splits the tab and leaves.
 - **Platforms:** Windows and Linux.
 
 ## Build order

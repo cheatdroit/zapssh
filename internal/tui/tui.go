@@ -23,7 +23,7 @@ import (
 func Run(ctx context.Context) error {
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
-	m := newModel(ctx, live{})
+	m := newModel(ctx, app.Live{})
 	p := tea.NewProgram(m, tea.WithFPS(120))
 	closed := make(chan os.Signal, 1)
 	signal.Notify(closed, hangUp...)
@@ -63,7 +63,7 @@ type model struct {
 	shown   []inventory.Server
 	at      int // selected position in shown
 	top     int // first visible row
-	status  status
+	status  app.Status
 	loading bool
 
 	message string
@@ -97,7 +97,7 @@ func newModel(ctx context.Context, svc service) *model {
 	in.Focus()
 	m := &model{ctx: ctx, svc: svc, search: in, width: 80, height: 24, paint: make(chan struct{}, 1)}
 	m.reload()
-	if len(m.all) == 0 && !m.status.loggedIn {
+	if len(m.all) == 0 && !m.status.LoggedIn {
 		m.message = "No servers yet. Ctrl+N adds one of your own; Ctrl+L logs in to your team's Vault."
 	}
 	return m
@@ -128,17 +128,17 @@ func everyMinute() tea.Cmd {
 
 // reload shows the local copy, keeping the selection.
 func (m *model) reload() {
-	m.all, m.status = m.svc.copied()
+	m.all, m.status = m.svc.Copied()
 	m.filter()
 }
 
 func (m *model) refresh() tea.Cmd {
-	if !m.status.loggedIn || m.loading {
+	if !m.status.LoggedIn || m.loading {
 		return nil
 	}
 	m.loading = true
 	return func() tea.Msg {
-		l, err := m.svc.refresh(m.ctx)
+		l, err := m.svc.Refresh(m.ctx)
 		return refreshed{l, err}
 	}
 }
@@ -196,11 +196,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case ended:
 		return m, m.finished(msg)
 	case tick:
-		_, m.status = m.svc.copied()
+		_, m.status = m.svc.Copied()
 		return m, everyMinute()
 	case refreshed:
 		m.loading = false
-		_, m.status = m.svc.copied()
+		_, m.status = m.svc.Copied()
 		if msg.err != nil {
 			m.fail(msg.err.Error())
 			return m, nil
@@ -339,7 +339,7 @@ func (m *model) listKey(k tea.KeyPressMsg) tea.Cmd {
 			m.busy = true
 			m.say("Loading " + s.FullName() + "...")
 			return func() tea.Msg {
-				cur, err := m.svc.get(m.ctx, s.FullName())
+				cur, err := m.svc.Get(m.ctx, s.FullName())
 				return loaded{cur, err}
 			}
 		}
@@ -350,16 +350,16 @@ func (m *model) listKey(k tea.KeyPressMsg) tea.Cmd {
 				m.busy = true
 				m.say("Removing " + s.FullName() + "...")
 				return func() tea.Msg {
-					return saved{"", "Removed " + s.FullName() + ".", m.svc.remove(m.ctx, s)}
+					return saved{"", "Removed " + s.FullName() + ".", m.svc.Remove(m.ctx, s)}
 				}
 			}}
 		}
 	case "ctrl+l":
 		m.message = ""
-		m.form, m.screen = loginForm(m.svc.settings()), onLogin
+		m.form, m.screen = loginForm(m.svc.Settings()), onLogin
 	case "ctrl+r":
 		m.message = ""
-		if !m.status.loggedIn {
+		if !m.status.LoggedIn {
 			m.reload()
 		}
 		return m.refresh()
@@ -405,59 +405,32 @@ func (m *model) submitLogin() tea.Cmd {
 		if address == "" || user == "" || password == "" {
 			return saved{err: errors.New("fill in all three fields")}
 		}
-		return saved{"", "Logged in as " + user + ".", m.svc.login(m.ctx, address, user, password)}
+		return saved{"", "Logged in as " + user + ".", m.svc.Login(m.ctx, address, user, password)}
 	}
 }
 
 func (m *model) submitServer() tea.Cmd {
-	f, editing := m.form, m.target.Name != ""
-	s := m.target
-	if !editing {
-		s.Name, s.Env = f.get("name"), f.get("env")
+	e, old := m.form.entry(), m.target
+	done := "Added "
+	if old.Name != "" {
+		done = "Changed "
 	}
-	oldAuth := s.Auth
-	f.server(&s)
-	password, importKey, phrase := f.get("password"), f.get("import"), f.get("passphrase")
 	return func() tea.Msg {
-		if err := inventory.CheckName(s.Env, s.Name); err != nil {
-			return saved{err: err}
-		}
-		if s.Host == "" || s.User == "" {
-			return saved{err: errors.New("host and user are needed")}
-		}
-		var err error
-		if s.KeyFile, err = app.KeyFilePath(s.KeyFile); err != nil {
-			return saved{err: err}
-		}
-		cred, err := app.NewCredential(s, app.CredentialInput{
-			Password:   func() (string, error) { return password, nil },
-			KeyFile:    importKey,
-			Passphrase: func() (string, error) { return phrase, nil },
-		}, !editing || s.Auth != oldAuth || s.Auth == inventory.AuthVaultPassword && password != "")
-		if err != nil {
-			return saved{err: err}
-		}
-		if !editing {
-			return saved{s.FullName(), "Added " + s.FullName() + ".", m.svc.add(m.ctx, s, cred)}
-		}
-		err = m.svc.edit(m.ctx, s.Env, s.Name, cred, func(cur *inventory.Server) {
-			key := s.KeyFile
-			f.server(cur)
-			cur.KeyFile = key
-		})
-		return saved{s.FullName(), "Changed " + s.FullName() + ".", err}
+		s, err := app.SaveEntry(m.ctx, m.svc, old, e)
+		return saved{s.FullName(), done + s.FullName() + ".", err}
 	}
 }
 
-func (s status) String() string {
+// loginText describes the login for the header.
+func loginText(s app.Status) string {
 	switch {
-	case !s.used:
+	case !s.Used:
 		return "personal servers only"
-	case !s.loggedIn:
+	case !s.LoggedIn:
 		return "not logged in: Ctrl+L"
-	case s.expires.IsZero():
-		return s.user
+	case s.Expires.IsZero():
+		return s.User
 	}
-	d := max(0, time.Until(s.expires)).Round(time.Minute)
-	return fmt.Sprintf("%s · %dh %02dm left", s.user, int(d.Hours()), int(d.Minutes())%60)
+	d := max(0, time.Until(s.Expires)).Round(time.Minute)
+	return fmt.Sprintf("%s · %dh %02dm left", s.User, int(d.Hours()), int(d.Minutes())%60)
 }

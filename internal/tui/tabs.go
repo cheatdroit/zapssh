@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"strconv"
@@ -82,7 +81,7 @@ func (m *model) connect(t *tab) tea.Cmd {
 	var err error
 	go func() {
 		defer close(done)
-		out, err = m.svc.connect(ctx, t.name, t.pane)
+		out, err = m.svc.Connect(ctx, t.name, t.pane)
 	}()
 	return func() tea.Msg {
 		<-done
@@ -93,9 +92,8 @@ func (m *model) connect(t *tab) tea.Cmd {
 func (m *model) finished(msg ended) tea.Cmd {
 	t, out := msg.tab, msg.out
 	t.stop()
-	canceled := errors.Is(msg.err, context.Canceled) || msg.err == nil && out.Code == 130
 	i := m.index(t)
-	if i >= 0 && !canceled && (msg.err != nil || out.Code == 255) {
+	if i >= 0 && out.Failed(msg.err) {
 		// Closing the tab would hide the reason.
 		t.ended = true
 		t.pane.Reset()

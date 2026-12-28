@@ -25,6 +25,15 @@ type Outcome struct {
 	Notes []string
 }
 
+// Failed reports whether the user should see why a connection ended, given
+// Connect's result. It is false after an ordinary end, or if they stopped it.
+func (o Outcome) Failed(err error) bool {
+	if err != nil {
+		return !errors.Is(err, context.Canceled)
+	}
+	return o.Code == 255
+}
+
 // Connect opens a session. o supplies the command and streams; everything
 // else is filled in here.
 func (a *App) Connect(ctx context.Context, name string, o sshexec.Options) (Outcome, error) {

@@ -19,7 +19,7 @@ import (
 
 type fake struct {
 	list    []inventory.Server
-	st      status
+	st      app.Status
 	err     error
 	added   []inventory.Server
 	cred    *vault.Credential
@@ -28,14 +28,14 @@ type fake struct {
 	logins  []string
 }
 
-func (f *fake) copied() ([]inventory.Server, status) { return f.list, f.st }
-func (f *fake) refresh(context.Context) (app.List, error) {
+func (f *fake) Copied() ([]inventory.Server, app.Status) { return f.list, f.st }
+func (f *fake) Refresh(context.Context) (app.List, error) {
 	return app.List{Servers: f.list}, f.err
 }
-func (f *fake) connect(context.Context, string, sshexec.Terminal) (app.Outcome, error) {
+func (f *fake) Connect(context.Context, string, sshexec.Terminal) (app.Outcome, error) {
 	return app.Outcome{}, nil
 }
-func (f *fake) get(_ context.Context, name string) (inventory.Server, error) {
+func (f *fake) Get(_ context.Context, name string) (inventory.Server, error) {
 	for _, s := range f.list {
 		if s.FullName() == name {
 			return s, f.err
@@ -43,29 +43,29 @@ func (f *fake) get(_ context.Context, name string) (inventory.Server, error) {
 	}
 	return inventory.Server{}, errors.New("gone")
 }
-func (f *fake) add(_ context.Context, s inventory.Server, c *vault.Credential) error {
+func (f *fake) Add(_ context.Context, s inventory.Server, c *vault.Credential) error {
 	f.added, f.cred = append(f.added, s), c
 	return f.err
 }
-func (f *fake) edit(_ context.Context, env, name string, c *vault.Credential, update func(*inventory.Server)) error {
-	s, _ := f.get(context.Background(), env+"/"+name)
+func (f *fake) Edit(_ context.Context, env, name string, c *vault.Credential, update func(*inventory.Server)) error {
+	s, _ := f.Get(context.Background(), env+"/"+name)
 	update(&s)
 	f.edited, f.cred = s, c
 	return f.err
 }
-func (f *fake) remove(_ context.Context, s inventory.Server) error {
+func (f *fake) Remove(_ context.Context, s inventory.Server) error {
 	f.removed = append(f.removed, s.FullName())
 	return f.err
 }
-func (f *fake) login(_ context.Context, a, u, p string) error {
+func (f *fake) Login(_ context.Context, a, u, p string) error {
 	f.logins = append(f.logins, a+" "+u+" "+p)
 	return f.err
 }
-func (f *fake) settings() (string, string) { return "https://vault:8200", "asha" }
+func (f *fake) Settings() (string, string) { return "https://vault:8200", "asha" }
 
 func sample() *fake {
 	return &fake{
-		st: status{used: true, loggedIn: true, user: "asha", expires: time.Now().Add(8 * time.Hour)},
+		st: app.Status{Used: true, LoggedIn: true, User: "asha", Expires: time.Now().Add(8 * time.Hour)},
 		list: []inventory.Server{
 			{Env: "personal", Name: "nas", Host: "192.168.1.20", Port: 22, User: "admin", Auth: "password"},
 			{Env: "production", Name: "api-01", Host: "10.0.0.5", Port: 22, User: "deploy", Auth: "certificate", Principal: "production", Role: "prod", Bastion: "gateway"},
@@ -229,7 +229,7 @@ func TestRemoveNeedsYes(t *testing.T) {
 }
 
 func TestLogin(t *testing.T) {
-	f := &fake{st: status{used: true}}
+	f := &fake{st: app.Status{Used: true}}
 	m := newModel(t.Context(), f)
 	press(m, "ctrl+l")
 	if m.form.current().id != "password" {

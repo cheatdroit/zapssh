@@ -1,6 +1,6 @@
 //go:build !windows
 
-package pane
+package ptyrun
 
 import (
 	"os"
@@ -11,6 +11,8 @@ import (
 	"github.com/creack/pty"
 	"golang.org/x/sys/unix"
 )
+
+const lastOutput = 200 * time.Millisecond
 
 type unixDevice struct{ *os.File }
 
@@ -50,8 +52,3 @@ func start(cmd *exec.Cmd, w, h int) (device, error) {
 }
 
 func wait(cmd *exec.Cmd) error { return cmd.Wait() }
-
-func closeAfter(pr *process) {
-	pr.readFor(200 * time.Millisecond)
-	pr.close()
-}

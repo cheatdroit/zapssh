@@ -8,6 +8,7 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/cheatdroit/zapssh/internal/app"
 	"github.com/cheatdroit/zapssh/internal/inventory"
 )
 
@@ -198,25 +199,20 @@ func (f *form) settle() {
 	}
 }
 
-// server copies the form's values into an entry, leaving other fields alone.
-func (f *form) server(s *inventory.Server) {
-	s.SetAuth(f.get("login"))
-	s.Host, s.User, s.Bastion = f.get("host"), f.get("user"), f.get("bastion")
-	s.Port = 0
+// entry reads the server form.
+func (f *form) entry() app.Entry {
+	e := app.Entry{
+		Env: f.get("env"), Name: f.get("name"), Host: f.get("host"), User: f.get("user"),
+		Auth: f.get("login"), Principal: f.get("principal"), KeyFile: f.get("keyfile"), Bastion: f.get("bastion"),
+		Password: f.get("password"), ImportKey: f.get("import"), Passphrase: f.get("passphrase"),
+	}
 	if p := f.get("port"); p != "" {
 		var err error
-		if s.Port, err = strconv.Atoi(p); err != nil || s.Port == 0 {
-			s.Port = -1 // refused by the inventory's own check
+		if e.Port, err = strconv.Atoi(p); err != nil || e.Port == 0 {
+			e.Port = -1 // refused by the inventory's own check
 		}
 	}
-	switch s.Auth {
-	case inventory.AuthCertificate:
-		s.Principal = f.get("principal")
-	case inventory.AuthAgent:
-		if s.Env == inventory.Personal {
-			s.KeyFile = f.get("keyfile")
-		}
-	}
+	return e
 }
 
 func loginForm(address, user string) *form {

@@ -6,11 +6,11 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
-	"time"
 
 	"charm.land/cvt"
 	"github.com/charmbracelet/x/ansi"
 
+	"github.com/cheatdroit/zapssh/internal/ptyrun"
 	"github.com/cheatdroit/zapssh/internal/tty"
 )
 
@@ -24,26 +24,18 @@ type Pane struct {
 
 	mu       sync.Mutex
 	w, h     int
-	proc     *process
+	proc     process // a refused password leads to another
 	question *question
 	mouse    map[ansi.Mode]bool // mouse reports the remote program asked for
 	closed   bool
 }
 
-// process is one run of ssh. A refused password leads to another run in the
-// same pane.
-type process struct {
-	dev   device
-	input *queue
-	read  chan struct{} // closed when all output has been read
-}
-
-// device is the operating system's side of a terminal.
-type device interface {
-	Read([]byte) (int, error)
-	Write([]byte) (int, error)
+// process is a *ptyrun.Process.
+type process interface {
+	Write([]byte)
 	Resize(w, h int) error
-	Close() error
+	Wait(*exec.Cmd) error
+	Close()
 }
 
 // New makes an empty pane. changed is called whenever there is something new
@@ -67,7 +59,7 @@ func New(w, h int, changed func()) *Pane {
 			}
 			p.mu.Lock()
 			if p.proc != nil {
-				p.proc.input.add(buf[:n])
+				p.proc.Write(buf[:n])
 			}
 			p.mu.Unlock()
 		}
@@ -91,29 +83,14 @@ func (p *Pane) Start(cmd *exec.Cmd) error {
 	if p.closed {
 		return tty.ErrCanceled
 	}
-	// This describes the pane, whatever the real terminal is.
-	cmd.Env = append(cmd.Environ(), "TERM=xterm-256color")
-	dev, err := start(cmd, p.w, p.h)
+	pr, err := ptyrun.Start(cmd, p.w, p.h, func(b []byte) {
+		_, _ = p.emu.Write(b)
+		p.changed()
+	})
 	if err != nil {
 		return err
 	}
-	pr := &process{dev: dev, input: newQueue(), read: make(chan struct{})}
 	p.proc = pr
-	go pr.input.copyTo(dev)
-	go func() {
-		defer close(pr.read)
-		buf := make([]byte, 32*1024)
-		for {
-			n, err := dev.Read(buf)
-			if n > 0 {
-				_, _ = p.emu.Write(buf[:n])
-				p.changed()
-			}
-			if err != nil {
-				return
-			}
-		}
-	}()
 	return nil
 }
 
@@ -122,28 +99,13 @@ func (p *Pane) Wait(cmd *exec.Cmd) error {
 	p.mu.Lock()
 	pr := p.proc
 	p.mu.Unlock()
-	err := wait(cmd)
-	// A shared connection in the background may keep the terminal open.
-	closeAfter(pr)
+	err := pr.Wait(cmd)
 	p.mu.Lock()
 	if p.proc == pr {
 		p.proc = nil
 	}
 	p.mu.Unlock()
 	return err
-}
-
-// readFor waits until all output has been read, but not for long.
-func (pr *process) readFor(d time.Duration) {
-	select {
-	case <-pr.read:
-	case <-time.After(d):
-	}
-}
-
-func (pr *process) close() {
-	pr.input.close()
-	_ = pr.dev.Close()
 }
 
 // Print shows text of our own.
@@ -188,7 +150,7 @@ func (p *Pane) Resize(w, h int) {
 	}
 	p.emu.Resize(w, h)
 	if pr != nil {
-		_ = pr.dev.Resize(w, h)
+		_ = pr.Resize(w, h)
 	}
 }
 
@@ -200,54 +162,7 @@ func (p *Pane) Close() {
 	p.closed = true
 	p.mu.Unlock()
 	if pr != nil {
-		pr.close() // hangs up, as closing a terminal window does
+		pr.Close()
 	}
 	_ = p.emu.Close()
-}
-
-// queue holds input until ssh takes it, so typing never blocks the screen.
-type queue struct {
-	mu     sync.Mutex
-	more   *sync.Cond
-	data   []byte
-	closed bool
-}
-
-func newQueue() *queue {
-	q := &queue{}
-	q.more = sync.NewCond(&q.mu)
-	return q
-}
-
-func (q *queue) add(b []byte) {
-	q.mu.Lock()
-	q.data = append(q.data, b...)
-	q.mu.Unlock()
-	q.more.Signal()
-}
-
-func (q *queue) close() {
-	q.mu.Lock()
-	q.closed = true
-	q.mu.Unlock()
-	q.more.Signal()
-}
-
-func (q *queue) copyTo(dev device) {
-	for {
-		q.mu.Lock()
-		for len(q.data) == 0 && !q.closed {
-			q.more.Wait()
-		}
-		b := q.data
-		q.data = nil
-		closed := q.closed
-		q.mu.Unlock()
-		if closed {
-			return
-		}
-		if _, err := dev.Write(b); err != nil {
-			return
-		}
-	}
 }

@@ -1,4 +1,4 @@
-package pane
+package ptyrun
 
 import (
 	"context"
@@ -8,6 +8,9 @@ import (
 
 	"github.com/charmbracelet/x/xpty"
 )
+
+// Reading does not end by itself here, so this delays every end.
+const lastOutput = 100 * time.Millisecond
 
 type winDevice struct {
 	*xpty.ConPty
@@ -33,10 +36,3 @@ func start(cmd *exec.Cmd, w, h int) (device, error) {
 }
 
 func wait(cmd *exec.Cmd) error { return xpty.WaitProcess(context.Background(), cmd) }
-
-// closeAfter gives the console a moment to pass on its last output. Unlike on
-// Linux, reading does not end by itself.
-func closeAfter(pr *process) {
-	pr.readFor(100 * time.Millisecond)
-	pr.close()
-}

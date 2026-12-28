@@ -22,7 +22,7 @@ type sessions struct {
 	out   app.Outcome
 }
 
-func (f *sessions) connect(_ context.Context, name string, t sshexec.Terminal) (app.Outcome, error) {
+func (f *sessions) Connect(_ context.Context, name string, t sshexec.Terminal) (app.Outcome, error) {
 	f.names <- name
 	line, err := t.Ask("$ ", false)
 	if err != nil {

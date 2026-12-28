@@ -165,7 +165,7 @@ func (m *model) keys() string {
 }
 
 func (m *model) header() string {
-	left, right := "zapssh", m.status.String()
+	left, right := "zapssh", loginText(m.status)
 	if m.loading {
 		right = "refreshing · " + right
 	}
@@ -228,7 +228,7 @@ func (m *model) sideView(w int) ([]string, *tea.Cursor) {
 	if m.loading {
 		title += dimStyle.Render(" refreshing...")
 	}
-	lines := []string{title, dimStyle.Render(m.status.String()), label + m.search.View(), ""}
+	lines := []string{title, dimStyle.Render(loginText(m.status)), label + m.search.View(), ""}
 	cursor := m.search.Cursor()
 	if cursor != nil {
 		cursor.X += len(label)

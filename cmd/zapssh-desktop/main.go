@@ -26,6 +26,9 @@ var version = "dev"
 // The icon and manifest of the Windows program are made from winres/winres.json.
 //go:generate go run github.com/tc-hib/go-winres@v0.3.3 make --arch amd64,arm64
 
+// browserArgs is only set in builds for TestUI.
+var browserArgs []string
+
 //go:embed winres/icon.png
 var icon []byte
 
@@ -80,7 +83,7 @@ func run() error {
 			},
 		},
 		Linux:   application.LinuxOptions{ProgramName: "zapssh"},
-		Windows: application.WindowsOptions{WebviewUserDataPath: webData()},
+		Windows: application.WindowsOptions{WebviewUserDataPath: webData(), AdditionalBrowserArgs: browserArgs},
 	})
 	app.HandleStream("terminal", func(c *application.StreamConn) { sessions.Serve(c) })
 	window = app.Window.NewWithOptions(application.WebviewWindowOptions{

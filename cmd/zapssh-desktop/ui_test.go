@@ -19,11 +19,11 @@ import (
 	"github.com/cheatdroit/zapssh/internal/sshtest"
 )
 
-// TestUI uses the program as a person would. The program must already run, with
-// its page open to a debugger at UI_TEST_DEBUGGER; see .github/workflows/ci.yml.
-// Pictures are written to UI_TEST_PICTURES.
+// TestUI uses the program as a person would. The program must already run, and be
+// built with the tag uitest; see .github/workflows/ci.yml. Pictures are written
+// to UI_TEST_PICTURES.
 func TestUI(t *testing.T) {
-	p := open(t, os.Getenv("UI_TEST_DEBUGGER"))
+	p := open(t, "127.0.0.1:9333")
 	server := sshtest.Start(t, nil, "")
 	server.Password.Store("right")
 
@@ -90,9 +90,11 @@ type page struct {
 
 func open(t *testing.T, debugger string) *page {
 	t.Helper()
+	last := "the debugger did not answer"
 	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); time.Sleep(200 * time.Millisecond) {
 		r, err := http.Get("http://" + debugger + "/json/list")
 		if err != nil {
+			last = err.Error()
 			continue
 		}
 		var targets []struct {
@@ -101,6 +103,7 @@ func open(t *testing.T, debugger string) *page {
 		}
 		err = json.NewDecoder(r.Body).Decode(&targets)
 		r.Body.Close()
+		last = fmt.Sprint(targets)
 		for _, target := range targets {
 			if err != nil || target.Type != "page" || !strings.HasPrefix(target.URL, "http") {
 				continue
@@ -116,7 +119,7 @@ func open(t *testing.T, debugger string) *page {
 			return p
 		}
 	}
-	t.Fatal("the program's page did not open")
+	t.Fatalf("the program's page did not open: %s", last)
 	return nil
 }
 

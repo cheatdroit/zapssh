@@ -129,7 +129,8 @@ export class Pane {
       return;
     }
     // Leave the modes a program may have been in when it was cut off.
-    this.screen.write('\x1b[?1049l\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1l\x1b[?2004l\x1b[?25h\x1b[0m\r\n');
+    const full = this.screen.buffer.active.type === 'alternate' ? '\x1b[?1049l' : '';
+    this.screen.write(full + '\x1b[?9l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1l\x1b[?2004l\x1b[?25h\x1b[0m\r\n');
     this.show(h('form', { class: 'notice low', onsubmit: (e) => { e.preventDefault(); this.connect(); this.focus(); } },
       h('h2', {}, `The connection to ${this.server.name} failed or was lost`),
       error && h('p', {}, message(error)),

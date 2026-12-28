@@ -86,26 +86,39 @@ func run() error {
 		Windows: application.WindowsOptions{WebviewUserDataPath: webData(), AdditionalBrowserArgs: browserArgs},
 	})
 	app.HandleStream("terminal", func(c *application.StreamConn) { sessions.Serve(c) })
-	window = app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  "zapssh",
-		Width:  1280,
-		Height: 800, MinWidth: 640, MinHeight: 420,
-		URL: "/",
-	})
-
 	var closing atomic.Bool
 	var asked atomic.Int64
 	app.Event.On("close-now", func(*application.CustomEvent) {
 		closing.Store(true)
 		window.Close()
 	})
-	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
-		now := time.Now().UnixMilli()
-		if closing.Load() || sessions.Open() == 0 || now-asked.Swap(now) < closeAgain.Milliseconds() {
-			return
-		}
-		e.Cancel()
-		app.Event.Emit("close-asked")
+	// The size of the screen is known only once the program has started.
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		window = app.Window.NewWithOptions(windowOptions(app.Screen.GetPrimary()))
+		window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
+			now := time.Now().UnixMilli()
+			if closing.Load() || sessions.Open() == 0 || now-asked.Swap(now) < closeAgain.Milliseconds() {
+				return
+			}
+			e.Cancel()
+			app.Event.Emit("close-asked")
+		})
 	})
 	return app.Run()
+}
+
+// windowOptions makes the window fill a small screen. Otherwise its title bar
+// could be out of reach.
+func windowOptions(screen *application.Screen) application.WebviewWindowOptions {
+	o := application.WebviewWindowOptions{Title: "zapssh", Width: 1280, Height: 800, MinWidth: 640, MinHeight: 420, URL: "/"}
+	if screen == nil {
+		return o
+	}
+	room := screen.WorkArea
+	if room.Width < o.Width+40 || room.Height < o.Height+40 {
+		o.StartState = application.WindowStateMaximised
+		o.Width = min(o.Width, room.Width*9/10)
+		o.Height = min(o.Height, room.Height*9/10)
+	}
+	return o
 }

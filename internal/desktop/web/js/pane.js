@@ -91,10 +91,12 @@ export class Pane {
     this.show(null);
     this.setStatus('connecting');
     this.unreported = 0;
+    let connected = false;
     this.screen.write(`\x1b[2mConnecting to ${this.server.name}...\x1b[0m\r\n`);
     const terminal = new Terminal(this.server.id, this.screen.cols, this.screen.rows, {
       output: (bytes) => {
-        if (this.status === 'connecting') this.setStatus('ready');
+        // Text may come before the login, such as a refused password.
+        if (connected && this.status === 'connecting') this.setStatus('ready');
         this.screen.write(bytes, () => {
           this.unreported += bytes.length;
           if (this.unreported >= reportEvery) {
@@ -104,6 +106,7 @@ export class Pane {
         });
       },
       message: (m) => {
+        if (m.connected) connected = true;
         if (m.ask) this.ask(m.ask);
         if (m.askDone && this.asking) this.show(null);
         if (m.ended) this.ended(m.ended);

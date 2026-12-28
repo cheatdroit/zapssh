@@ -9,6 +9,7 @@ import (
 
 	uv "github.com/charmbracelet/ultraviolet"
 
+	"github.com/cheatdroit/zapssh/internal/inventory"
 	"github.com/cheatdroit/zapssh/internal/keychain"
 	"github.com/cheatdroit/zapssh/internal/pane"
 	"github.com/cheatdroit/zapssh/internal/sshexec"
@@ -20,6 +21,15 @@ type typist struct {
 	answers []string
 	mu      sync.Mutex
 	runs    int
+
+	logins int    // reported
+	saved  string // the password in the keychain at that time
+	server inventory.Server
+}
+
+func (p *typist) Connected() {
+	p.logins++
+	p.saved, _ = keychain.Get(passwordKey(p.server))
 }
 
 func (p *typist) Start(cmd *exec.Cmd) error {
@@ -73,7 +83,7 @@ func TestConnectInPane(t *testing.T) {
 	add(t, a, s, nil)
 	connect := func(exit bool, answers ...string) (*typist, Outcome, error) {
 		t.Helper()
-		p := &typist{Pane: pane.New(80, 24, func() {}), answers: answers}
+		p := &typist{Pane: pane.New(80, 24, func() {}), answers: answers, server: s}
 		defer p.Close()
 		type result struct {
 			out Outcome
@@ -110,12 +120,15 @@ func TestConnectInPane(t *testing.T) {
 	if err != nil || out.Code != 3 || p.runs != 2 || !strings.Contains(p.screen(), "logout") || strings.Contains(p.screen(), "s3cret") {
 		t.Errorf("code %d, %d runs, %v\n%s", out.Code, p.runs, err, p.screen())
 	}
+	if p.logins != 1 || p.saved != "s3cret" {
+		t.Errorf("%d logins were reported, with %q saved", p.logins, p.saved)
+	}
 	if pw, _ := keychain.Get(passwordKey(s)); pw != "s3cret" {
 		t.Errorf("saved %q", pw)
 	}
 	for range 8 {
 		p, out, err = connect(true) // nothing to answer now
-		if err != nil || out.Code != 3 || p.runs != 1 {
+		if err != nil || out.Code != 3 || p.runs != 1 || p.logins != 1 {
 			t.Errorf("code %d, %d runs, %v\n%s", out.Code, p.runs, err, p.screen())
 		}
 	}

@@ -40,6 +40,9 @@ func (p *Pane) Ask(prompt string, hide bool) (string, error) {
 // CancelAsk ends a question nobody will answer any more.
 func (p *Pane) CancelAsk() { p.finish(answer{err: tty.ErrCanceled}) }
 
+// Connected does nothing; the pane shows no difference.
+func (p *Pane) Connected() {}
+
 func (p *Pane) finish(a answer) {
 	p.mu.Lock()
 	q := p.question

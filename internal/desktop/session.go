@@ -26,9 +26,10 @@ const (
 )
 
 type toPane struct {
-	Ask     *ask   `json:"ask,omitempty"`
-	AskDone bool   `json:"askDone,omitempty"`
-	Ended   *ended `json:"ended,omitempty"`
+	Ask       *ask   `json:"ask,omitempty"`
+	AskDone   bool   `json:"askDone,omitempty"`
+	Connected bool   `json:"connected,omitempty"`
+	Ended     *ended `json:"ended,omitempty"`
 }
 
 type ask struct {
@@ -265,6 +266,9 @@ func (t *terminal) Ask(prompt string, hide bool) (string, error) {
 
 // CancelAsk ends a question nobody will answer any more.
 func (t *terminal) CancelAsk() { t.finish(answer{err: tty.ErrCanceled}) }
+
+// Connected tells the page that the user is logged in.
+func (t *terminal) Connected() { t.message(toPane{Connected: true}) }
 
 func (t *terminal) finish(a answer) {
 	t.mu.Lock()

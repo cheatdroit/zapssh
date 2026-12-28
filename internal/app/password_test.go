@@ -14,6 +14,8 @@ import (
 
 	"github.com/cheatdroit/zapssh/internal/inventory"
 	"github.com/cheatdroit/zapssh/internal/keychain"
+	"github.com/cheatdroit/zapssh/internal/pane"
+	"github.com/cheatdroit/zapssh/internal/sshexec"
 	"github.com/cheatdroit/zapssh/internal/sshtest"
 	"github.com/cheatdroit/zapssh/internal/vault"
 )
@@ -244,6 +246,14 @@ func TestOwnKeyFile(t *testing.T) {
 	s.Auth, s.KeyFile = inventory.AuthAgent, path
 	add(t, a, s, nil)
 	wantOK(t, a, "ec2")
+
+	// A pane learns of the login here too, although no password is involved.
+	p := &typist{Pane: pane.New(80, 24, func() {}), server: s}
+	defer p.Close()
+	go p.typeAt("$", "exit")
+	if out, err := a.Connect(t.Context(), "ec2", sshexec.Options{Terminal: p}); err != nil || out.Code != 3 || p.logins != 1 {
+		t.Errorf("code %d, %v, %d logins were reported\n%s", out.Code, err, p.logins, p.screen())
+	}
 }
 
 func TestEditingSharedLists(t *testing.T) {

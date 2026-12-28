@@ -96,6 +96,9 @@ func (h *helper) handle(q question) reply {
 		if h.o.Connected != nil {
 			h.o.Connected()
 		}
+		if h.o.Terminal != nil {
+			h.o.Terminal.Connected() // after Connected, which saves the password
+		}
 		return reply{OK: true}
 	}
 	for _, hop := range h.hops {

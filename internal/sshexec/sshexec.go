@@ -18,6 +18,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -131,6 +132,9 @@ type Terminal interface {
 	Wait(*exec.Cmd) error
 	Ask(prompt string, hide bool) (string, error)
 	CancelAsk()
+	// Connected says that the login succeeded, or that it asks nothing.
+	// It may be called again.
+	Connected()
 }
 
 // Result says how a connection ended.
@@ -193,7 +197,15 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		default:
 		}
 	}}
-	if passwords > 0 {
+	report := passwords > 0
+	if o.Terminal != nil && !o.Quiet {
+		if slices.ContainsFunc(hops, mayAsk) {
+			report = true
+		} else {
+			o.Terminal.Connected()
+		}
+	}
+	if report {
 		if len(hops) == 2 && passwords == 2 && hops[0].Server.User == hops[1].Server.User &&
 			promptName(hops[0].Server) == promptName(hops[1].Server) {
 			return res, fmt.Errorf("%s and its bastion have the same user and address, so their password prompts can't be told apart; give both a host_key", hops[0].Server.FullName())
@@ -210,11 +222,13 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		go help.serve(l)
 		setenv(envHelper, path)
 		setenv(envSelf, self)
-		setenv("SSH_ASKPASS", self)
-		setenv("SSH_ASKPASS_REQUIRE", "force")
+		if passwords > 0 {
+			setenv("SSH_ASKPASS", self)
+			setenv("SSH_ASKPASS_REQUIRE", "force")
+		}
 	}
 
-	cfgPath, err := writeConfig(dir, hops, passwords > 0, o)
+	cfgPath, err := writeConfig(dir, hops, report, o)
 	if err != nil {
 		return res, err
 	}
@@ -228,6 +242,12 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	// ssh itself fails with 255, so any other code came from the server.
 	res.Connected = help.connected || res.Code != 255
 	return res, err
+}
+
+// mayAsk reports whether ssh may ask something while it logs in: a password,
+// whether to trust an unknown host key, or the passphrase of a key file.
+func mayAsk(h Hop) bool {
+	return usesPassword(h.Server) || h.Server.HostKey == "" || h.Server.Auth == inventory.AuthAgent
 }
 
 func sshArgs(cfgPath string, o Options) []string {

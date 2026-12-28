@@ -104,6 +104,9 @@ func (w *Watcher) Ask(string, bool) (string, error) { return "", tty.ErrNoTermin
 // CancelAsk does nothing, because no question is ever open.
 func (w *Watcher) CancelAsk() {}
 
+// Connected does nothing; the first look says the same.
+func (w *Watcher) Connected() {}
+
 // counters only grow; the difference between two looks is what counts.
 type counters struct {
 	busy, total uint64 // processor time

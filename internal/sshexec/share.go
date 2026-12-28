@@ -43,6 +43,9 @@ func Reuse(ctx context.Context, o Options) (res Result, ok bool, err error) {
 	if err := os.WriteFile(path, []byte(cfg), 0o600); err != nil {
 		return res, false, err
 	}
+	if o.Terminal != nil {
+		o.Terminal.Connected()
+	}
 	res, err = runSSH(ctx, exec.Command(sshPath, sshArgs(path, o)...), o, nil)
 	if _, serr := os.Stat(missed); serr == nil {
 		return Result{}, false, nil

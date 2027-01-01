@@ -6,15 +6,15 @@ toolchain go1.27.5
 
 require (
 	charm.land/bubbles/v2 v2.2.2
-	charm.land/bubbletea/v2 v2.4.1
+	charm.land/bubbletea/v2 v2.4.2
 	charm.land/cvt v1.1.0
-	charm.land/lipgloss/v2 v2.1.1
+	charm.land/lipgloss/v2 v2.1.2
 	github.com/Microsoft/go-winio v0.6.4
-	github.com/charmbracelet/ultraviolet v0.0.0-20261216112014-4a8c41abade1
-	github.com/charmbracelet/x/ansi v0.12.2
+	github.com/charmbracelet/ultraviolet v0.0.0-20261229025949-248a43a2084f
+	github.com/charmbracelet/x/ansi v0.12.4
 	github.com/charmbracelet/x/xpty v0.1.4
-	github.com/coder/websocket v1.8.14
-	github.com/creack/pty v1.1.24
+	github.com/coder/websocket v1.8.17
+	github.com/creack/pty v1.1.25
 	github.com/ebitengine/purego v0.11.3
 	github.com/hashicorp/vault/api v1.23.0
 	github.com/spf13/cobra v1.10.2
